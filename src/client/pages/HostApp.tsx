@@ -143,7 +143,7 @@ export function HostApp({
     [onRoomCodeReady]
   );
 
-  const { status, peerReadyCode, send } = useHostTransport(handleServerMsg);
+  const { status, peerReadyCode, wssReadyCode, send } = useHostTransport(handleServerMsg);
 
   const basePageUrl = `${window.location.origin}${window.location.pathname}`;
   const joinUrl = room ? `${basePageUrl}#/join/${room.code}` : '';
@@ -341,7 +341,11 @@ export function HostApp({
           >
             {status === 'connected' ? <Wifi size={14} /> : <WifiOff size={14} />}
             {status === 'connected'
-              ? peerReadyCode
+              ? peerReadyCode && wssReadyCode
+                ? `${t(lang, 'connectionOnline')} · P2P + WSS (${peerReadyCode})`
+                : wssReadyCode
+                ? `${t(lang, 'connectionOnline')} · WSS (${wssReadyCode})`
+                : peerReadyCode
                 ? `${t(lang, 'connectionOnline')} · P2P (${peerReadyCode})`
                 : t(lang, 'connectionOnline')
               : t(lang, 'connectionOffline')}

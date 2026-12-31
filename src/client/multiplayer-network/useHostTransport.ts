@@ -4,26 +4,46 @@ import { createGameSession } from '../../server/game-registry.js';
 import { RoomManager } from '../../server/room-manager.js';
 import type { TransportSocket } from '../../shared/isomorphicRandom.js';
 import { parseClientMessage, type ClientToServerMessage, type ServerToClientMessage } from '../../shared/protocol.js';
+import { MqttWssClient } from './mqttWssClient.js';
 
 export type HostConnectionStatus = 'connecting' | 'connected' | 'reconnecting';
 
-const PEER_ICE_SERVERS = [
+export const PEER_ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
+  { urls: 'stun:stun.cloudflare.com:3478' },
+  {
+    urls: 'turn:openrelay.metered.ca:80',
+    username: 'openrelayproject',
+    credential: 'openrelayproject',
+  },
+  {
+    urls: 'turn:openrelay.metered.ca:443',
+    username: 'openrelayproject',
+    credential: 'openrelayproject',
+  },
+  {
+    urls: 'turn:openrelay.metered.ca:443?transport=tcp',
+    username: 'openrelayproject',
+    credential: 'openrelayproject',
+  },
 ];
 
 export function useHostTransport(onMessage: (msg: ServerToClientMessage) => void) {
   const [status, setStatus] = useState<HostConnectionStatus>('connected');
   const [peerReadyCode, setPeerReadyCode] = useState<string | null>(null);
+  const [wssReadyCode, setWssReadyCode] = useState<string | null>(null);
   const [peerError, setPeerError] = useState<string | null>(null);
   const onMessageRef = useRef(onMessage);
   onMessageRef.current = onMessage;
 
   const roomManagerRef = useRef<RoomManager | null>(null);
   const peerRef = useRef<Peer | null>(null);
+  const mqttRef = useRef<MqttWssClient | null>(null);
   const bcRef = useRef<BroadcastChannel | null>(null);
   const activeCodeRef = useRef<string | null>(null);
   const simSocketsRef = useRef<Map<string, TransportSocket>>(new Map());
+  const wssSocketsRef = useRef<Map<string, TransportSocket>>(new Map());
 
   if (!roomManagerRef.current) {
     roomManagerRef.current = new RoomManager(createGameSession);
@@ -49,7 +69,7 @@ export function useHostTransport(onMessage: (msg: ServerToClientMessage) => void
         rateBucket.windowStart = now;
       }
       rateBucket.count += 1;
-      if (rateBucket.count > 95) {
+      if (rateBucket.count > 100) {
         remoteSocket.send(
           JSON.stringify({ type: 'error', code: 'RATE_LIMITED', message: 'Demasiados mensajes enviados.' })
         );
@@ -96,18 +116,24 @@ export function useHostTransport(onMessage: (msg: ServerToClientMessage) => void
       peerRef.current.destroy();
       peerRef.current = null;
     }
+    if (mqttRef.current) {
+      mqttRef.current.close();
+      mqttRef.current = null;
+    }
     if (bcRef.current) {
       bcRef.current.close();
       bcRef.current = null;
     }
     simSocketsRef.current.clear();
+    wssSocketsRef.current.clear();
     activeCodeRef.current = null;
     setPeerReadyCode(null);
+    setWssReadyCode(null);
   }, []);
 
   const openBridgesForCode = useCallback(
     (code: string) => {
-      if (activeCodeRef.current === code && peerRef.current) return;
+      if (activeCodeRef.current === code && (peerRef.current || mqttRef.current)) return;
       teardownNetworkBridges();
       activeCodeRef.current = code;
       setStatus('connecting');
@@ -147,56 +173,102 @@ export function useHostTransport(onMessage: (msg: ServerToClientMessage) => void
         };
       }
 
-      // 2) Public PeerJS WebRTC P2P bridge (for real smartphones over Internet/Wi-Fi)
-      const peer = new Peer(`nexora-room-${code}`, {
-        debug: 0,
-        config: { iceServers: PEER_ICE_SERVERS },
-      });
-      peerRef.current = peer;
+      // 2) Universal Secure WebSocket Relay (MQTT over WSS) — guarantees ANY mobile network/browser can join
+      const wssRateBuckets = new Map<string, { count: number; windowStart: number }>();
+      const mqtt = new MqttWssClient(
+        `nx_host_${code}_${Math.random().toString(36).slice(2, 7)}`,
+        (topic, payload) => {
+          const prefix = `nexora/v2/${code}/c2h/`;
+          if (!topic.startsWith(prefix)) return;
+          const clientId = topic.slice(prefix.length);
+          if (!clientId) return;
 
-      peer.on('open', () => {
-        setStatus('connected');
-        setPeerReadyCode(code);
-      });
+          if (payload === '__DISCONNECT__') {
+            const sock = wssSocketsRef.current.get(clientId);
+            if (sock) {
+              sock.readyState = 3;
+              roomManagerRef.current?.handleSocketDisconnect(sock);
+              wssSocketsRef.current.delete(clientId);
+            }
+            return;
+          }
 
-      peer.on('connection', (conn: DataConnection) => {
-        const rateBucket = { count: 0, windowStart: Date.now() };
-        const connSocket: TransportSocket = {
-          readyState: 1,
-          send: (raw: string) => {
-            if (conn.open) conn.send(raw);
-          },
-        };
+          let sock = wssSocketsRef.current.get(clientId);
+          if (!sock) {
+            sock = {
+              readyState: 1,
+              send: (raw: string) => {
+                mqtt.publish(`nexora/v2/${code}/h2c/${clientId}`, raw);
+              },
+            };
+            wssSocketsRef.current.set(clientId, sock);
+          }
 
-        conn.on('data', (payload) => {
-          const rawText = typeof payload === 'string' ? payload : JSON.stringify(payload);
-          handleIncomingPacket(rawText, connSocket, rateBucket);
-        });
-
-        conn.on('close', () => {
-          connSocket.readyState = 3;
-          roomManagerRef.current?.handleSocketDisconnect(connSocket);
-        });
-
-        conn.on('error', () => {
-          connSocket.readyState = 3;
-          roomManagerRef.current?.handleSocketDisconnect(connSocket);
-        });
-      });
-
-      peer.on('disconnected', () => {
-        setStatus('reconnecting');
-        try {
-          peer.reconnect();
-        } catch {
-          // ignore
+          const bucket = wssRateBuckets.get(clientId) ?? { count: 0, windowStart: Date.now() };
+          wssRateBuckets.set(clientId, bucket);
+          handleIncomingPacket(payload, sock, bucket);
+        },
+        () => {
+          setWssReadyCode(code);
+          setStatus('connected');
         }
-      });
+      );
+      mqtt.subscribe(`nexora/v2/${code}/c2h/+`);
+      mqttRef.current = mqtt;
 
-      peer.on('error', (err) => {
-        setPeerError(err.message || 'WebRTC signaling error');
-        setStatus('connected'); // Simulator / local state still works
-      });
+      // 3) PeerJS WebRTC P2P bridge (with STUN + TURN on ports 80/443 for low-latency direct play)
+      try {
+        const peer = new Peer(`nexora-room-${code}`, {
+          debug: 0,
+          config: { iceServers: PEER_ICE_SERVERS },
+        });
+        peerRef.current = peer;
+
+        peer.on('open', () => {
+          setStatus('connected');
+          setPeerReadyCode(code);
+        });
+
+        peer.on('connection', (conn: DataConnection) => {
+          const rateBucket = { count: 0, windowStart: Date.now() };
+          const connSocket: TransportSocket = {
+            readyState: 1,
+            send: (raw: string) => {
+              if (conn.open) conn.send(raw);
+            },
+          };
+
+          conn.on('data', (payload) => {
+            const rawText = typeof payload === 'string' ? payload : JSON.stringify(payload);
+            handleIncomingPacket(rawText, connSocket, rateBucket);
+          });
+
+          conn.on('close', () => {
+            connSocket.readyState = 3;
+            roomManagerRef.current?.handleSocketDisconnect(connSocket);
+          });
+
+          conn.on('error', () => {
+            connSocket.readyState = 3;
+            roomManagerRef.current?.handleSocketDisconnect(connSocket);
+          });
+        });
+
+        peer.on('disconnected', () => {
+          try {
+            peer.reconnect();
+          } catch {
+            // WSS bridge stays active
+          }
+        });
+
+        peer.on('error', (err) => {
+          setPeerError(err.message || 'WebRTC signaling fallback active');
+          setStatus('connected');
+        });
+      } catch {
+        setStatus('connected');
+      }
     },
     [handleIncomingPacket, teardownNetworkBridges]
   );
@@ -256,5 +328,5 @@ export function useHostTransport(onMessage: (msg: ServerToClientMessage) => void
     [openBridgesForCode, teardownNetworkBridges]
   );
 
-  return { status, peerReadyCode, peerError, send };
+  return { status, peerReadyCode, wssReadyCode, peerError, send };
 }

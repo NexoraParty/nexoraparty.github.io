@@ -49,6 +49,8 @@ export function MobileControllerApp({
   const [prompt, setPrompt] = useState<ControllerPromptState | null>(null);
   const [results, setResults] = useState<MatchResults | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [isJoining, setIsJoining] = useState<boolean>(false);
+  const didAutoReconnectRef = useRef<boolean>(false);
 
   const [sensorsEnabled, setSensorsEnabled] = useState(false);
   const [tiltSteer, setTiltSteer] = useState(0);
@@ -84,6 +86,7 @@ export function MobileControllerApp({
   const handleServerMsg = useCallback((msg: ServerToClientMessage) => {
     switch (msg.type) {
       case 'player_joined':
+        setIsJoining(false);
         setRoom(msg.room);
         setPlayerId(msg.playerId);
         setErrorMsg(null);
@@ -114,6 +117,7 @@ export function MobileControllerApp({
         break;
       case 'kicked':
       case 'room_closed':
+        setIsJoining(false);
         sessionStorage.removeItem('nexora_session');
         setRoom(null);
         setPlayerId('');
@@ -122,12 +126,13 @@ export function MobileControllerApp({
         void wakeLockRef.current?.release();
         break;
       case 'error':
+        setIsJoining(false);
         setErrorMsg(msg.message);
         break;
     }
   }, []);
 
-  const { status, latencyMs, send } = useControllerTransport(handleServerMsg);
+  const { status, transportMode, latencyMs, send } = useControllerTransport(handleServerMsg);
 
   useEffect(() => {
     wakeLockRef.current = new WakeLockController();
@@ -136,17 +141,20 @@ export function MobileControllerApp({
     };
   }, []);
 
+  // Reconnect ONLY once on initial mount if user refreshes while already inside the same room
   useEffect(() => {
-    if (status !== 'connected') return;
+    if (didAutoReconnectRef.current || room) return;
+    didAutoReconnectRef.current = true;
     try {
       const saved = JSON.parse(sessionStorage.getItem('nexora_session') || 'null');
-      if (saved?.code && saved?.token && (!initialCode || saved.code === initialCode.toUpperCase())) {
+      if (saved?.code && saved?.token && initialCode && saved.code === initialCode.toUpperCase()) {
+        setIsJoining(true);
         send({ type: 'player_reconnect', code: saved.code, sessionToken: saved.token });
       }
     } catch {
       // ignore
     }
-  }, [status, initialCode, send]);
+  }, [initialCode, room, send]);
 
   useEffect(() => {
     if (!sensorsEnabled) return;
@@ -187,6 +195,7 @@ export function MobileControllerApp({
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <span className="nx-pill" style={{ fontSize: '0.72rem' }}>
             {status === 'connected' ? <Wifi size={12} /> : <WifiOff size={12} />}
+            {transportMode !== 'none' ? `${transportMode.toUpperCase()} · ` : ''}
             {latencyMs}ms
           </span>
           {room?.phase === 'playing' && (
@@ -226,6 +235,8 @@ export function MobileControllerApp({
           onSubmit={(e) => {
             e.preventDefault();
             if (!code.trim() || !name.trim()) return;
+            setErrorMsg(null);
+            setIsJoining(true);
             send({
               type: 'player_join',
               code: code.trim().toUpperCase(),
@@ -306,8 +317,12 @@ export function MobileControllerApp({
             </div>
           </div>
 
-          <button type="submit" className="nx-btn nx-btn-primary" style={{ padding: 14, fontSize: '1.05rem' }}>
-            {t(lang, 'joinButton')}
+          <button type="submit" disabled={isJoining} className="nx-btn nx-btn-primary" style={{ padding: 14, fontSize: '1.05rem' }}>
+            {isJoining
+              ? lang === 'es'
+                ? 'Conectando a la sala...'
+                : 'Connecting to room...'
+              : t(lang, 'joinButton')}
           </button>
         </form>
       )}

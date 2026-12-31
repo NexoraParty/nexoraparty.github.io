@@ -2,6 +2,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import { GAME_CATALOG } from '../src/shared/game-catalog/index.js';
 import { parseClientMessage, type ServerToClientMessage } from '../src/shared/protocol.js';
+import {
+  buildConnectPacket,
+  buildPublishPacket,
+  buildSubscribePacket,
+  consumeMqttPackets,
+} from '../src/client/multiplayer-network/mqttWssClient.js';
 import { createNexoraServer, type NexoraServerHandle } from '../src/server/party-core.js';
 
 function connectWs(port: number): Promise<WebSocket> {
@@ -63,6 +69,40 @@ describe('NEXORA PARTY — Core Infrastructure, Security & 30-Game Suite', () =>
 
   afterAll(async () => {
     await srv.close();
+  });
+
+  it('encodes and decodes MQTT-over-WSS packets including chunked and multi-byte payloads', () => {
+    const conn = buildConnectPacket('nx_test_1');
+    expect(conn[0]).toBe(0x10);
+    const sub = buildSubscribePacket(7, 'nexora/v2/ABC123/c2h/+');
+    expect(sub[0]).toBe(0x82);
+
+    const longPayload = JSON.stringify({ type: 'player_join', code: 'ABC123', pad: 'x'.repeat(240) });
+    const pub = buildPublishPacket('nexora/v2/ABC123/c2h/mob1', longPayload);
+    const connack = new Uint8Array([0x20, 0x02, 0x00, 0x00]);
+
+    const combined = new Uint8Array(connack.length + pub.length);
+    combined.set(connack, 0);
+    combined.set(pub, connack.length);
+
+    // Simulate fragmented WebSocket delivery
+    const part1 = combined.slice(0, 20);
+    const part2 = combined.slice(20);
+    const first = consumeMqttPackets(part1);
+    expect(first.packets).toEqual([{ type: 'connack', returnCode: 0 }]);
+
+    const merged = new Uint8Array(first.remaining.length + part2.length);
+    merged.set(first.remaining, 0);
+    merged.set(part2, first.remaining.length);
+    const second = consumeMqttPackets(merged);
+    expect(second.remaining.length).toBe(0);
+    expect(second.packets).toEqual([
+      {
+        type: 'publish',
+        topic: 'nexora/v2/ABC123/c2h/mob1',
+        payload: longPayload,
+      },
+    ]);
   });
 
   it('has at least 30 distinct games in the catalog with valid metadata', () => {
