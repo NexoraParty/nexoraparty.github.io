@@ -3,7 +3,7 @@ export interface MercadoPagoDonationConfig {
   recipientName: string;
   alias: string;
   cvu: string;
-  contactEmail: string;
+  notifyEndpointUrl: string;
   paymentLink: string;
   suggestedAmountsARS: number[];
 }
@@ -18,7 +18,7 @@ export function getClientDonationConfig(): MercadoPagoDonationConfig {
     recipientName: env.VITE_MERCADOPAGO_RECIPIENT || 'Matías — NEXORA PARTY',
     alias: env.VITE_MERCADOPAGO_ALIAS || 'matias.q00',
     cvu: env.VITE_MERCADOPAGO_CVU || '',
-    contactEmail: env.VITE_MERCADOPAGO_EMAIL || 'soalguien50@gmail.com',
+    notifyEndpointUrl: env.VITE_DONATION_NOTIFY_URL || '',
     paymentLink: env.VITE_MERCADOPAGO_LINK || '',
     suggestedAmountsARS: [1000, 3000, 5000, 10000],
   };

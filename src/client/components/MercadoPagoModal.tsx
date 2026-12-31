@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
-import { AlertTriangle, Check, Copy, ExternalLink, HeartHandshake, Lock, Mail, ShieldCheck, X } from 'lucide-react';
+import { AlertTriangle, Check, Copy, ExternalLink, HeartHandshake, Lock, Send, ShieldCheck, X } from 'lucide-react';
 import { getClientDonationConfig, type MercadoPagoDonationConfig } from '../../shared/donationConfig.js';
 import { t } from '../../shared/localization.js';
 import type { Language } from '../../shared/types.js';
@@ -18,14 +18,16 @@ export function MercadoPagoModal({
   const [config] = useState<MercadoPagoDonationConfig>(getClientDonationConfig());
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [copiedField, setCopiedField] = useState<string | null>(null);
-  const [selectedAmount, setSelectedAmount] = useState<number>(3000);
+  const [amountInput, setAmountInput] = useState<string>('3000');
   const [holderName, setHolderName] = useState<string>('');
   const [keyword, setKeyword] = useState<string>('');
   const [senderAlias, setSenderAlias] = useState<string>('');
   const [noticeType, setNoticeType] = useState<'donation' | 'refund'>('donation');
   const [noticeConfirmed, setNoticeConfirmed] = useState<boolean>(false);
-  const [formHint, setFormHint] = useState<string | null>(null);
+  const [sending, setSending] = useState<boolean>(false);
+  const [statusMessage, setStatusMessage] = useState<{ kind: 'error' | 'ok'; text: string } | null>(null);
 
+  const parsedAmount = Number(amountInput);
   const qrTarget = config.paymentLink || config.alias;
 
   useEffect(() => {
@@ -50,87 +52,72 @@ export function MercadoPagoModal({
   };
 
   const validateFields = (): boolean => {
-    if (!holderName.trim() || !keyword.trim()) {
-      setFormHint(t(lang, 'donateNeedFields'));
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0 || !holderName.trim() || !keyword.trim()) {
+      setStatusMessage({ kind: 'error', text: t(lang, 'donateNeedFields') });
       return false;
     }
     if (noticeType === 'refund' && !senderAlias.trim()) {
-      setFormHint(t(lang, 'donateNeedRefundFields'));
+      setStatusMessage({ kind: 'error', text: t(lang, 'donateNeedRefundFields') });
       return false;
     }
-    setFormHint(null);
+    setStatusMessage(null);
     return true;
   };
 
-  const buildEmailPayload = () => {
-    const cleanHolder = holderName.trim();
-    const cleanKeyword = keyword.trim();
-    const cleanSenderAlias = senderAlias.trim();
-    const isRefund = noticeType === 'refund';
-
-    const subject = isRefund
-      ? `[NEXORA PARTY] Solicitud de devolución - Titular: ${cleanHolder} - Palabra clave: ${cleanKeyword}`
-      : `[NEXORA PARTY] Aviso previo de donación - Titular: ${cleanHolder} - Palabra clave: ${cleanKeyword}`;
-
-    const bodyLines =
-      lang === 'es'
-        ? isRefund
-          ? [
-              'Hola, envié una transferencia por error y solicito verificación para la devolución:',
-              '',
-              `Nombre del titular de la transferencia: ${cleanHolder}`,
-              `Palabra clave registrada al avisar: ${cleanKeyword}`,
-              `Mi alias de Mercado Pago (para devolverme): ${cleanSenderAlias}`,
-              `Monto aproximado enviado: $${selectedAmount.toLocaleString('es-AR')} ARS`,
-              `Alias destino al que envié: ${config.alias}`,
-            ]
-          : [
-              'Hola, aviso que voy a realizar / acabo de realizar una donación a NEXORA PARTY:',
-              '',
-              `Nombre del titular de la transferencia: ${cleanHolder}`,
-              `Palabra clave de verificación: ${cleanKeyword}`,
-              `Monto a transferir: $${selectedAmount.toLocaleString('es-AR')} ARS`,
-              `Alias destino: ${config.alias}`,
-            ]
-        : isRefund
-        ? [
-            'Hi, I sent a transfer by mistake and request a refund verification:',
-            '',
-            `Transfer account holder name: ${cleanHolder}`,
-            `Registered verification keyword: ${cleanKeyword}`,
-            `My Mercado Pago alias (for refund): ${cleanSenderAlias}`,
-            `Approximate amount sent: $${selectedAmount.toLocaleString('es-AR')} ARS`,
-            `Recipient alias: ${config.alias}`,
-          ]
-        : [
-            'Hi, I am notifying my donation to NEXORA PARTY:',
-            '',
-            `Transfer account holder name: ${cleanHolder}`,
-            `Verification keyword: ${cleanKeyword}`,
-            `Amount to transfer: $${selectedAmount.toLocaleString('es-AR')} ARS`,
-            `Recipient alias: ${config.alias}`,
-          ];
-
-    const body = bodyLines.join('\n');
-    const mailtoHref = `mailto:${encodeURIComponent(config.contactEmail)}?subject=${encodeURIComponent(
-      subject
-    )}&body=${encodeURIComponent(body)}`;
-
-    return { subject, body, mailtoHref };
-  };
-
-  const handleSendMailClick = () => {
+  const handleSubmitNotice = async () => {
     if (!validateFields()) return;
-    const { mailtoHref } = buildEmailPayload();
-    if (noticeType === 'donation') setNoticeConfirmed(true);
-    window.location.href = mailtoHref;
-  };
 
-  const handleCopyEmailTemplate = async () => {
-    if (!validateFields()) return;
-    const { subject, body } = buildEmailPayload();
-    if (noticeType === 'donation') setNoticeConfirmed(true);
-    await copyText('emailTemplate', `Para: ${config.contactEmail}\nAsunto: ${subject}\n\n${body}`);
+    const endpoint = config.notifyEndpointUrl.trim();
+    if (!endpoint) {
+      setStatusMessage({ kind: 'error', text: t(lang, 'donateEndpointMissing') });
+      return;
+    }
+
+    setSending(true);
+    setStatusMessage(null);
+
+    const payload = {
+      type: noticeType,
+      holderName: holderName.trim(),
+      keyword: keyword.trim(),
+      amountARS: parsedAmount,
+      recipientAlias: config.alias,
+      senderAlias: noticeType === 'refund' ? senderAlias.trim() : undefined,
+      submittedAt: new Date().toISOString(),
+    };
+
+    try {
+      const isAppsScript = endpoint.includes('script.google.com');
+      if (isAppsScript) {
+        await fetch(endpoint, {
+          method: 'POST',
+          mode: 'no-cors',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload),
+        });
+      } else {
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      }
+
+      if (noticeType === 'donation') {
+        setNoticeConfirmed(true);
+        setStatusMessage({ kind: 'ok', text: t(lang, 'donateSentOk') });
+      } else {
+        setStatusMessage({ kind: 'ok', text: t(lang, 'donateRefundSentOk') });
+      }
+    } catch {
+      setStatusMessage({
+        kind: 'error',
+        text: lang === 'es' ? 'No se pudo enviar el aviso en este momento. Intenta nuevamente.' : 'Could not send notice right now. Please try again.',
+      });
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
@@ -164,7 +151,6 @@ export function MercadoPagoModal({
         </button>
       </div>
 
-      {/* Mandatory pre-transfer warning */}
       <div
         className="nx-card"
         style={{
@@ -184,7 +170,6 @@ export function MercadoPagoModal({
         </div>
       </div>
 
-      {/* Mode switch */}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
         <button
           type="button"
@@ -192,7 +177,7 @@ export function MercadoPagoModal({
           style={{ flex: 1, padding: '8px 12px', fontSize: '0.84rem' }}
           onClick={() => {
             setNoticeType('donation');
-            setFormHint(null);
+            setStatusMessage(null);
           }}
         >
           {t(lang, 'donateTypeDonation')}
@@ -203,41 +188,65 @@ export function MercadoPagoModal({
           style={{ flex: 1, padding: '8px 12px', fontSize: '0.84rem' }}
           onClick={() => {
             setNoticeType('refund');
-            setFormHint(null);
+            setStatusMessage(null);
           }}
         >
           {t(lang, 'donateTypeRefund')}
         </button>
       </div>
 
-      {/* Step 1: Mandatory verification form */}
       <div className="nx-card" style={{ padding: 14, marginTop: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: '0.9rem', color: '#22d3ee' }}>
-            <ShieldCheck size={17} />
-            <span>
-              {noticeType === 'donation'
-                ? lang === 'es'
-                  ? 'Paso 1: Registra tu aviso antes de transferir'
-                  : 'Step 1: Register your notice before transferring'
-                : lang === 'es'
-                ? 'Datos obligatorios para verificar devolución'
-                : 'Required info to verify refund'}
-            </span>
-          </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: '0.9rem', color: '#22d3ee' }}>
+          <ShieldCheck size={17} />
+          <span>
+            {noticeType === 'donation'
+              ? lang === 'es'
+                ? 'Paso 1: Registra tu aviso antes de transferir'
+                : 'Step 1: Register your notice before transferring'
+              : lang === 'es'
+              ? 'Datos obligatorios para verificar devolución'
+              : 'Required info to verify refund'}
+          </span>
+        </div>
 
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            {config.suggestedAmountsARS.map((amt) => (
-              <button
-                key={amt}
-                type="button"
-                className={`nx-btn ${selectedAmount === amt ? 'nx-btn-mp' : ''}`}
-                style={{ padding: '4px 9px', fontSize: '0.76rem' }}
-                onClick={() => setSelectedAmount(amt)}
-              >
-                ${amt.toLocaleString('es-AR')}
-              </button>
-            ))}
+        {/* Free amount input + quick suggestions */}
+        <div>
+          <label htmlFor="nx-mp-amount" style={{ display: 'block', fontSize: '0.76rem', color: 'var(--nx-text-muted)', marginBottom: 4 }}>
+            {t(lang, 'donateAmountLabel')} *
+          </label>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <input
+              id="nx-mp-amount"
+              type="number"
+              min={1}
+              step="any"
+              value={amountInput}
+              onChange={(e) => setAmountInput(e.target.value)}
+              placeholder={t(lang, 'donateAmountPlaceholder')}
+              style={{
+                flex: '1 1 150px',
+                padding: '8px 10px',
+                borderRadius: 10,
+                background: '#080d1e',
+                border: '1px solid rgba(56,189,248,0.45)',
+                color: '#ffffff',
+                fontSize: '0.95rem',
+                fontWeight: 700,
+              }}
+            />
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {config.suggestedAmountsARS.map((amt) => (
+                <button
+                  key={amt}
+                  type="button"
+                  className={`nx-btn ${parsedAmount === amt ? 'nx-btn-mp' : ''}`}
+                  style={{ padding: '6px 9px', fontSize: '0.76rem' }}
+                  onClick={() => setAmountInput(String(amt))}
+                >
+                  ${amt.toLocaleString('es-AR')}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
@@ -289,7 +298,6 @@ export function MercadoPagoModal({
           </div>
         </div>
 
-        {/* Sender alias ONLY shown on refund request */}
         {noticeType === 'refund' && (
           <div>
             <label htmlFor="nx-mp-sender-alias" style={{ display: 'block', fontSize: '0.76rem', color: '#fda4af', marginBottom: 4 }}>
@@ -315,45 +323,34 @@ export function MercadoPagoModal({
           </div>
         )}
 
-        <div className="nx-card" style={{ padding: '8px 12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-          <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: '0.7rem', color: 'var(--nx-text-muted)' }}>{t(lang, 'donateEmailLabel')}</div>
-            <div style={{ fontWeight: 700, fontSize: '0.86rem', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {config.contactEmail}
-            </div>
+        {statusMessage && (
+          <div
+            style={{
+              fontSize: '0.82rem',
+              fontWeight: 600,
+              color: statusMessage.kind === 'ok' ? '#34d399' : '#fda4af',
+            }}
+          >
+            {statusMessage.text}
           </div>
-          <button
-            type="button"
-            className="nx-btn"
-            style={{ padding: '5px 10px', fontSize: '0.76rem' }}
-            onClick={() => void copyText('email', config.contactEmail)}
-          >
-            {copiedField === 'email' ? <Check size={14} color="#10b981" /> : <Copy size={14} />}
-            {copiedField === 'email' ? t(lang, 'copied') : t(lang, 'donateCopy')}
-          </button>
-        </div>
+        )}
 
-        {formHint && <div style={{ fontSize: '0.8rem', color: '#fda4af', fontWeight: 600 }}>{formHint}</div>}
-
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            className={`nx-btn ${noticeType === 'refund' ? 'nx-btn-danger' : 'nx-btn-mp'}`}
-            style={{ flex: 1 }}
-            onClick={handleSendMailClick}
-          >
-            <Mail size={16} />
-            {noticeType === 'refund' ? t(lang, 'donateSendRefundBtn') : t(lang, 'donateSendEmailBtn')}{' '}
-            {config.contactEmail}
-          </button>
-          <button type="button" className="nx-btn" onClick={() => void handleCopyEmailTemplate()}>
-            {copiedField === 'emailTemplate' ? <Check size={15} color="#10b981" /> : <Copy size={15} />}
-            {copiedField === 'emailTemplate' ? t(lang, 'copied') : t(lang, 'donateCopyEmailBtn')}
-          </button>
-        </div>
+        <button
+          type="button"
+          disabled={sending}
+          className={`nx-btn ${noticeType === 'refund' ? 'nx-btn-danger' : 'nx-btn-mp'}`}
+          style={{ width: '100%', padding: '10px 14px' }}
+          onClick={() => void handleSubmitNotice()}
+        >
+          <Send size={16} />
+          {sending
+            ? t(lang, 'donateSending')
+            : noticeType === 'refund'
+            ? t(lang, 'donateSendRefundBtn')
+            : t(lang, 'donateSendNoticeBtn')}
+        </button>
       </div>
 
-      {/* Step 2: Recipient alias unlocked only after pre-notice in donation mode */}
       {noticeType === 'donation' && (
         <div style={{ marginTop: 12 }}>
           {!noticeConfirmed ? (
@@ -412,7 +409,8 @@ export function MercadoPagoModal({
                     style={{ textDecoration: 'none' }}
                   >
                     <ExternalLink size={15} />
-                    {t(lang, 'donateOpenLink')} (${selectedAmount.toLocaleString('es-AR')} ARS)
+                    {t(lang, 'donateOpenLink')} ($
+                    {(Number.isFinite(parsedAmount) && parsedAmount > 0 ? parsedAmount : 0).toLocaleString('es-AR')} ARS)
                   </a>
                 )}
               </div>

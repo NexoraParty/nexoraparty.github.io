@@ -32,6 +32,8 @@ jobs:
       - name: Run tests
         run: npm test
       - name: Build static web app
+        env:
+          VITE_DONATION_NOTIFY_URL: ${{ vars.VITE_DONATION_NOTIFY_URL }}
         run: npm run build:client
       - name: Setup Pages
         uses: actions/configure-pages@v5

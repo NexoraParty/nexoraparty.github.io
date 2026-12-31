@@ -71,7 +71,7 @@ export function createNexoraServer(opts?: { port?: number; host?: string; serveS
       recipientName: process.env.VITE_MERCADOPAGO_RECIPIENT || 'Matías — NEXORA PARTY',
       alias: process.env.VITE_MERCADOPAGO_ALIAS || 'matias.q00',
       cvu: process.env.VITE_MERCADOPAGO_CVU || '',
-      contactEmail: process.env.VITE_MERCADOPAGO_EMAIL || 'soalguien50@gmail.com',
+      notifyEndpointUrl: process.env.VITE_DONATION_NOTIFY_URL || '',
       paymentLink: process.env.VITE_MERCADOPAGO_LINK || '',
       suggestedAmountsARS: [1000, 3000, 5000, 10000],
     });
