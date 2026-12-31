@@ -230,6 +230,9 @@ export function useHostTransport(onMessage: (msg: ServerToClientMessage) => void
         case 'host_start_game':
           rm.startGame(hs);
           break;
+        case 'host_toggle_pause':
+          rm.togglePause(hs, msg.paused);
+          break;
         case 'host_rematch':
           rm.rematch(hs);
           break;

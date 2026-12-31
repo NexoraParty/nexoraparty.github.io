@@ -1,26 +1,32 @@
-import { ArrowLeft, Clock, RotateCcw } from 'lucide-react';
+import { ArrowLeft, Clock, Pause, Play, RotateCcw } from 'lucide-react';
 import { getGameById } from '../../shared/game-catalog/index.js';
+import { t } from '../../shared/localization.js';
 import type { GameSnapshot, Language, RoomPublicState } from '../../shared/types.js';
 import { RacingSportsCanvas } from './RacingSportsCanvas.js';
 import { ActionCreativeCanvas } from './ActionCreativeCanvas.js';
 import { TriviaCreativeStage } from './TriviaCreativeStage.js';
 import { RhythmStrategyStage } from './RhythmStrategyStage.js';
+import { ThreeGameStage } from './ThreeGameStage.js';
 
-const RACING_SPORTS_IDS = new Set([
+const THREE_D_IDS = new Set([
   'party-racing',
   'kart-chaos',
-  'obstacle-rush',
   'neon-drift',
+  'mini-tennis',
+  'space-clash',
+  'tower-builders',
+]);
+
+const RACING_SPORTS_2D_IDS = new Set([
+  'obstacle-rush',
   'pixel-soccer',
   'basket-clash',
-  'mini-tennis',
   'volley-party',
 ]);
 
-const ACTION_CANVAS_IDS = new Set([
+const ACTION_CREATIVE_2D_IDS = new Set([
   'mini-arena',
   'last-platform',
-  'space-clash',
   'dodge-masters',
   'draw-and-guess',
   'doodle-race',
@@ -43,17 +49,19 @@ export function HostGameStage({
   lang,
   onReturnLobby,
   onRestart,
+  onTogglePause,
 }: {
   room: RoomPublicState;
   snapshot: GameSnapshot;
   lang: Language;
   onReturnLobby: () => void;
   onRestart: () => void;
+  onTogglePause: () => void;
 }) {
   const game = getGameById(snapshot.gameId);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+    <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div
         className="nx-card"
         style={{
@@ -71,7 +79,12 @@ export function HostGameStage({
             {lang === 'es' ? 'Sala' : 'Lobby'}
           </button>
           <div>
-            <div style={{ fontWeight: 800, fontSize: '1.1rem' }}>{game?.title ?? snapshot.gameId}</div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <span style={{ fontWeight: 800, fontSize: '1.1rem' }}>{game?.title ?? snapshot.gameId}</span>
+              <span className="nx-pill" style={{ fontSize: '0.68rem' }}>
+                {game?.renderDimension ?? '2D'}
+              </span>
+            </div>
             <div style={{ fontSize: '0.78rem', color: 'var(--nx-text-muted)' }}>
               {lang === 'es' ? 'Ronda' : 'Round'} {snapshot.round}/{snapshot.maxRounds}
             </div>
@@ -106,18 +119,63 @@ export function HostGameStage({
             <Clock size={15} />
             {snapshot.timeRemainingSec}s
           </span>
+          <button
+            type="button"
+            className={`nx-btn ${snapshot.paused ? 'nx-btn-cyan' : ''}`}
+            onClick={onTogglePause}
+            style={{ padding: '8px 12px' }}
+            title={t(lang, 'pauseGame')}
+          >
+            {snapshot.paused ? <Play size={16} /> : <Pause size={16} />}
+          </button>
           <button type="button" className="nx-btn" onClick={onRestart} style={{ padding: '8px 12px' }} title="Restart">
             <RotateCcw size={16} />
           </button>
         </div>
       </div>
 
-      {RACING_SPORTS_IDS.has(snapshot.gameId) && <RacingSportsCanvas snapshot={snapshot} />}
-      {ACTION_CANVAS_IDS.has(snapshot.gameId) && <ActionCreativeCanvas snapshot={snapshot} lang={lang} />}
+      {THREE_D_IDS.has(snapshot.gameId) && <ThreeGameStage snapshot={snapshot} lang={lang} />}
+      {RACING_SPORTS_2D_IDS.has(snapshot.gameId) && <RacingSportsCanvas snapshot={snapshot} />}
+      {ACTION_CREATIVE_2D_IDS.has(snapshot.gameId) && <ActionCreativeCanvas snapshot={snapshot} lang={lang} />}
       {TRIVIA_CREATIVE_IDS.has(snapshot.gameId) && <TriviaCreativeStage snapshot={snapshot} lang={lang} />}
-      {!RACING_SPORTS_IDS.has(snapshot.gameId) &&
-        !ACTION_CANVAS_IDS.has(snapshot.gameId) &&
+      {!THREE_D_IDS.has(snapshot.gameId) &&
+        !RACING_SPORTS_2D_IDS.has(snapshot.gameId) &&
+        !ACTION_CREATIVE_2D_IDS.has(snapshot.gameId) &&
         !TRIVIA_CREATIVE_IDS.has(snapshot.gameId) && <RhythmStrategyStage snapshot={snapshot} lang={lang} />}
+
+      {snapshot.paused && (
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            top: 66,
+            borderRadius: 18,
+            background: 'rgba(5, 8, 20, 0.82)',
+            backdropFilter: 'blur(8px)',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 16,
+            zIndex: 15,
+          }}
+        >
+          <h2 style={{ fontSize: '2.1rem', color: '#22d3ee' }}>{t(lang, 'pausedBanner')}</h2>
+          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+            <button type="button" className="nx-btn nx-btn-primary" onClick={onTogglePause}>
+              <Play size={18} />
+              {t(lang, 'resumeGame')}
+            </button>
+            <button type="button" className="nx-btn" onClick={onRestart}>
+              <RotateCcw size={18} />
+              {t(lang, 'rematch')}
+            </button>
+            <button type="button" className="nx-btn" onClick={onReturnLobby}>
+              {t(lang, 'returnLobby')}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

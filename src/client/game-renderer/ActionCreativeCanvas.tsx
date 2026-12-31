@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
-import type { GameSnapshot, Language } from '../../shared/types.js';
+import type { CharacterAnimState, GameSnapshot, Language } from '../../shared/types.js';
+import { drawSpriteFromSheet } from './SpriteSheetEngine.js';
 
 export function ActionCreativeCanvas({ snapshot, lang }: { snapshot: GameSnapshot; lang: Language }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -12,6 +13,7 @@ export function ActionCreativeCanvas({ snapshot, lang }: { snapshot: GameSnapsho
 
     const w = canvas.width;
     const h = canvas.height;
+    const timeSec = performance.now() / 1000;
     ctx.clearRect(0, 0, w, h);
     ctx.fillStyle = '#070b1a';
     ctx.fillRect(0, 0, w, h);
@@ -19,6 +21,15 @@ export function ActionCreativeCanvas({ snapshot, lang }: { snapshot: GameSnapsho
     const s = snapshot.state;
 
     if (snapshot.gameId === 'mini-arena') {
+      // Tactical cyber arena floor grid
+      ctx.strokeStyle = 'rgba(239,68,68,0.12)';
+      ctx.lineWidth = 1.5;
+      for (let gx = 40; gx < w - 40; gx += 60) {
+        ctx.beginPath();
+        ctx.moveTo(gx, 36);
+        ctx.lineTo(gx, h - 36);
+        ctx.stroke();
+      }
       ctx.strokeStyle = '#ef4444';
       ctx.lineWidth = 3;
       ctx.strokeRect(36, 36, w - 72, h - 72);
@@ -30,6 +41,7 @@ export function ActionCreativeCanvas({ snapshot, lang }: { snapshot: GameSnapsho
         ctx.arc(pil.x, pil.y, pil.r, 0, Math.PI * 2);
         ctx.fill();
         ctx.strokeStyle = '#64748b';
+        ctx.lineWidth = 3;
         ctx.stroke();
       }
 
@@ -37,7 +49,7 @@ export function ActionCreativeCanvas({ snapshot, lang }: { snapshot: GameSnapsho
       for (const o of orbs) {
         ctx.fillStyle = '#10b981';
         ctx.beginPath();
-        ctx.arc(o.x, o.y, 12, 0, Math.PI * 2);
+        ctx.arc(o.x, o.y, 12 + Math.sin(timeSec * 5) * 2, 0, Math.PI * 2);
         ctx.fill();
       }
 
@@ -49,27 +61,34 @@ export function ActionCreativeCanvas({ snapshot, lang }: { snapshot: GameSnapsho
         ctx.fill();
       }
 
-      const fighters = (s.fighters as Array<{ name: string; color: string; x: number; y: number; hp: number; alive: boolean; shieldTimer: number }>) ?? [];
+      const fighters = (s.fighters as Array<{ name: string; color: string; x: number; y: number; aimX?: number; hp: number; alive: boolean; shieldTimer: number; animState?: CharacterAnimState }>) ?? [];
       for (const f of fighters) {
+        drawSpriteFromSheet(
+          ctx,
+          'gladiator',
+          f.color,
+          f.alive ? (f.animState ?? 'idle') : 'lose',
+          timeSec,
+          f.x,
+          f.y,
+          1.05,
+          (f.aimX ?? 1) < 0 ? Math.PI : 0
+        );
         if (!f.alive) continue;
-        ctx.fillStyle = f.color;
-        ctx.beginPath();
-        ctx.arc(f.x, f.y, 20, 0, Math.PI * 2);
-        ctx.fill();
         if (f.shieldTimer > 0.6) {
           ctx.strokeStyle = '#22d3ee';
           ctx.lineWidth = 3;
           ctx.beginPath();
-          ctx.arc(f.x, f.y, 28, 0, Math.PI * 2);
+          ctx.arc(f.x, f.y, 32, 0, Math.PI * 2);
           ctx.stroke();
         }
         ctx.fillStyle = '#1e293b';
-        ctx.fillRect(f.x - 22, f.y - 34, 44, 6);
+        ctx.fillRect(f.x - 22, f.y - 40, 44, 6);
         ctx.fillStyle = '#10b981';
-        ctx.fillRect(f.x - 22, f.y - 34, (44 * f.hp) / 100, 6);
+        ctx.fillRect(f.x - 22, f.y - 40, (44 * f.hp) / 100, 6);
         ctx.fillStyle = '#ffffff';
         ctx.font = 'bold 12px sans-serif';
-        ctx.fillText(f.name, f.x - 20, f.y + 34);
+        ctx.fillText(f.name, f.x - 20, f.y + 38);
       }
       return;
     }
@@ -80,7 +99,7 @@ export function ActionCreativeCanvas({ snapshot, lang }: { snapshot: GameSnapsho
         if (t.state === 'gone') continue;
         ctx.fillStyle = t.state === 'warning' ? '#f43f5e' : '#312e81';
         ctx.strokeStyle = '#a855f7';
-        ctx.lineWidth = 2;
+        ctx.lineWidth = 2.5;
         ctx.beginPath();
         for (let i = 0; i < 6; i += 1) {
           const ang = (Math.PI / 3) * i;
@@ -94,52 +113,26 @@ export function ActionCreativeCanvas({ snapshot, lang }: { snapshot: GameSnapsho
         ctx.stroke();
       }
 
-      const players = (s.players as Array<{ name: string; color: string; x: number; y: number; alive: boolean; jumpZ: number }>) ?? [];
+      const players = (s.players as Array<{ name: string; color: string; x: number; y: number; ix?: number; iy?: number; alive: boolean; jumpZ: number; bumpCd?: number }>) ?? [];
       for (const p of players) {
         if (!p.alive) continue;
-        ctx.fillStyle = p.color;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y - p.jumpZ * 0.4, 18 + p.jumpZ * 0.05, 0, Math.PI * 2);
-        ctx.fill();
+        const moving = Math.hypot(p.ix ?? 0, p.iy ?? 0) > 0.15;
+        const anim: CharacterAnimState =
+          p.jumpZ > 6 ? 'jump' : (p.bumpCd ?? 0) > 0.7 ? 'attack' : moving ? 'run' : 'idle';
+        drawSpriteFromSheet(
+          ctx,
+          'parkour',
+          p.color,
+          anim,
+          timeSec,
+          p.x,
+          p.y - p.jumpZ * 0.45,
+          1.0,
+          (p.ix ?? 0) < -0.2 ? Math.PI : 0
+        );
         ctx.fillStyle = '#ffffff';
         ctx.font = 'bold 12px sans-serif';
-        ctx.fillText(p.name, p.x - 20, p.y - 26 - p.jumpZ * 0.4);
-      }
-      return;
-    }
-
-    if (snapshot.gameId === 'space-clash') {
-      const asteroids = (s.asteroids as Array<{ x: number; y: number; r: number; gold: boolean }>) ?? [];
-      for (const a of asteroids) {
-        ctx.fillStyle = a.gold ? '#f59e0b' : '#475569';
-        ctx.beginPath();
-        ctx.arc(a.x, a.y, a.r, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      const lasers = (s.lasers as Array<{ x: number; y: number; color: string }>) ?? [];
-      for (const l of lasers) {
-        ctx.fillStyle = l.color;
-        ctx.beginPath();
-        ctx.arc(l.x, l.y, 6, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      const ships = (s.ships as Array<{ name: string; color: string; x: number; y: number; angle: number }>) ?? [];
-      for (const sh of ships) {
-        ctx.save();
-        ctx.translate(sh.x, sh.y);
-        ctx.rotate(sh.angle);
-        ctx.fillStyle = sh.color;
-        ctx.beginPath();
-        ctx.moveTo(22, 0);
-        ctx.lineTo(-16, -13);
-        ctx.lineTo(-10, 0);
-        ctx.lineTo(-16, 13);
-        ctx.closePath();
-        ctx.fill();
-        ctx.restore();
-        ctx.fillStyle = '#ffffff';
-        ctx.font = 'bold 12px sans-serif';
-        ctx.fillText(sh.name, sh.x - 20, sh.y - 22);
+        ctx.fillText(p.name, p.x - 20, p.y - 34 - p.jumpZ * 0.45);
       }
       return;
     }
@@ -153,7 +146,7 @@ export function ActionCreativeCanvas({ snapshot, lang }: { snapshot: GameSnapsho
       for (const st of stars) {
         ctx.fillStyle = '#fbbf24';
         ctx.beginPath();
-        ctx.arc(st.x, st.y, 13, 0, Math.PI * 2);
+        ctx.arc(st.x, st.y, 13 + Math.sin(timeSec * 6) * 2, 0, Math.PI * 2);
         ctx.fill();
       }
       const hazards = (s.hazards as Array<{ x: number; y: number; r: number }>) ?? [];
@@ -162,17 +155,36 @@ export function ActionCreativeCanvas({ snapshot, lang }: { snapshot: GameSnapsho
         ctx.beginPath();
         ctx.arc(hz.x, hz.y, hz.r, 0, Math.PI * 2);
         ctx.fill();
+        ctx.strokeStyle = '#fda4af';
+        ctx.lineWidth = 2;
+        ctx.stroke();
       }
-      const players = (s.players as Array<{ name: string; color: string; x: number; y: number; lives: number }>) ?? [];
+      const players = (s.players as Array<{ name: string; color: string; x: number; y: number; ix?: number; iy?: number; lives: number; dashTimer?: number; invuln?: number }>) ?? [];
       for (const p of players) {
+        const moving = Math.hypot(p.ix ?? 0, p.iy ?? 0) > 0.15;
+        const anim: CharacterAnimState =
+          p.lives <= 0
+            ? 'lose'
+            : (p.invuln ?? 0) > 0.7
+            ? 'hit'
+            : (p.dashTimer ?? 0) > 0.2 || moving
+            ? 'run'
+            : 'idle';
+        drawSpriteFromSheet(
+          ctx,
+          'ninja',
+          p.color,
+          anim,
+          timeSec,
+          p.x,
+          p.y,
+          1.0,
+          (p.ix ?? 0) < -0.2 ? Math.PI : 0
+        );
         if (p.lives <= 0) continue;
-        ctx.fillStyle = p.color;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, 18, 0, Math.PI * 2);
-        ctx.fill();
         ctx.fillStyle = '#ffffff';
         ctx.font = 'bold 12px sans-serif';
-        ctx.fillText(`${p.name} ♥${p.lives}`, p.x - 24, p.y - 24);
+        ctx.fillText(`${p.name} ♥${p.lives}`, p.x - 24, p.y - 34);
       }
       return;
     }

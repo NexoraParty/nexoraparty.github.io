@@ -23,6 +23,7 @@ export type GameMode =
 
 export type ControllerLayoutType =
   | 'racing'
+  | 'racket_motion'
   | 'joystick_buttons'
   | 'sports_pad'
   | 'trivia_options'
@@ -38,11 +39,14 @@ export type ControllerLayoutType =
   | 'puzzle_coop'
   | 'mystery_console';
 
+export type CharacterAnimState = 'idle' | 'walk' | 'run' | 'jump' | 'attack' | 'hit' | 'win' | 'lose';
+
 export interface SensorCapability {
   accelerometer?: boolean;
   gyroscope?: boolean;
   orientation?: boolean;
   vibration?: boolean;
+  microphone?: boolean;
   audio?: boolean;
   touchOnlyFallback: boolean;
 }
@@ -65,6 +69,7 @@ export interface GameDefinition {
   number: number;
   title: string;
   category: GameCategory;
+  renderDimension: '2D' | '3D';
   shortDescription: LocalizedText;
   fullDescription: LocalizedText;
   howToPlay: LocalizedText;
@@ -182,6 +187,7 @@ export interface RoomPublicState {
   code: string;
   gameId: string;
   phase: RoomPhase;
+  paused: boolean;
   countdownSec: number;
   maxPlayers: number;
   players: PlayerPublicState[];
@@ -206,6 +212,7 @@ export interface GameSnapshot {
   gameId: string;
   tick: number;
   phase: 'intro' | 'active' | 'round_end' | 'finished';
+  paused: boolean;
   timeRemainingSec: number;
   round: number;
   maxRounds: number;

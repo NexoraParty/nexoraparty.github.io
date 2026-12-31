@@ -31,6 +31,11 @@ export class BeatBattleGame extends BaseGameSession {
   }
 
   handleInput(playerId: string, input: ControllerInputPayload): void {
+    if (input.kind === 'mic_level' && input.peak) {
+      this.room.scores.addPoints(playerId, 12, { objective: true });
+      this.callbacks.sendHaptic(playerId, 'tap');
+      return;
+    }
     if (input.kind !== 'rhythm_hit') return;
     const elapsed = Date.now() - this.startTimeMs;
     const match = this.notes.find(
@@ -221,6 +226,12 @@ export class DrumPartyGame extends BaseGameSession {
   }
 
   handleInput(playerId: string, input: ControllerInputPayload): void {
+    if (input.kind === 'mic_level' && input.peak) {
+      this.groove = Math.min(100, this.groove + 3);
+      this.room.scores.addPoints(playerId, 15, { objective: true });
+      this.callbacks.broadcastSfx('drum_crash');
+      return;
+    }
     if (input.kind !== 'drum_hit') return;
     this.callbacks.broadcastSfx(`drum_${input.pad}`);
     this.recentHits.push({ pad: input.pad, playerId, at: Date.now() });

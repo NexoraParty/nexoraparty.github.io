@@ -165,6 +165,9 @@ export function createNexoraServer(opts?: { port?: number; host?: string; serveS
         case 'host_start_game':
           roomManager.startGame(socket);
           break;
+        case 'host_toggle_pause':
+          roomManager.togglePause(socket, msg.paused);
+          break;
         case 'host_rematch':
           roomManager.rematch(socket);
           break;

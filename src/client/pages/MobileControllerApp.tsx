@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, HeartHandshake, Settings, Smartphone, Wifi, WifiOff } from 'lucide-react';
+import { CheckCircle2, HeartHandshake, Settings, Sliders, Smartphone, Wifi, WifiOff } from 'lucide-react';
 import { getGameById } from '../../shared/game-catalog/index.js';
 import { t } from '../../shared/localization.js';
 import type { ControllerInputPayload, ServerToClientMessage } from '../../shared/protocol.js';
@@ -13,6 +13,13 @@ import { audioManager } from '../audio-manager/AudioManager.js';
 import { MercadoPagoModal } from '../components/MercadoPagoModal.js';
 import { NexoraLogo } from '../components/NexoraLogo.js';
 import { SettingsModal, type AppSettings } from '../components/SettingsModal.js';
+import { ControlCustomizerModal } from '../controller-system/ControlCustomizerModal.js';
+import {
+  loadControlPreferences,
+  resetControlPreferences,
+  saveControlPreferences,
+  type GameControlPreferences,
+} from '../controller-system/ControlPreferences.js';
 import { MobileControllerRenderer } from '../controller-system/MobileControllerRenderer.js';
 import { useControllerTransport } from '../multiplayer-network/useControllerTransport.js';
 import {
@@ -47,6 +54,25 @@ export function MobileControllerApp({
   const [tiltSteer, setTiltSteer] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [donateOpen, setDonateOpen] = useState(false);
+  const [customizerOpen, setCustomizerOpen] = useState(false);
+  const [editLayoutMode, setEditLayoutMode] = useState(false);
+
+  const activeGame = room ? getGameById(room.gameId) : undefined;
+  const [ctrlPrefs, setCtrlPrefs] = useState<GameControlPreferences>(() =>
+    loadControlPreferences(room?.gameId ?? 'default', settings.controlSize)
+  );
+
+  useEffect(() => {
+    if (room?.gameId) {
+      setCtrlPrefs(loadControlPreferences(room.gameId, settings.controlSize));
+      setEditLayoutMode(false);
+    }
+  }, [room?.gameId, settings.controlSize]);
+
+  const updateCtrlPrefs = (next: GameControlPreferences) => {
+    setCtrlPrefs(next);
+    if (room?.gameId) saveControlPreferences(room.gameId, next);
+  };
 
   const wakeLockRef = useRef<WakeLockController | null>(null);
   const sensorCaps = useMemo(() => detectSensorCapabilities(), []);
@@ -110,7 +136,6 @@ export function MobileControllerApp({
     };
   }, []);
 
-  // Automatic session reconnect when socket reconnects
   useEffect(() => {
     if (status !== 'connected') return;
     try {
@@ -123,7 +148,6 @@ export function MobileControllerApp({
     }
   }, [status, initialCode, send]);
 
-  // Device orientation listener when enabled
   useEffect(() => {
     if (!sensorsEnabled) return;
     const onOrient = (e: DeviceOrientationEvent) => {
@@ -136,9 +160,12 @@ export function MobileControllerApp({
   }, [sensorsEnabled]);
 
   const me = room?.players.find((p) => p.id === playerId);
-  const activeGame = room ? getGameById(room.gameId) : undefined;
 
   const handleEnableSensors = async () => {
+    if (sensorsEnabled) {
+      setSensorsEnabled(false);
+      return;
+    }
     const ok = await requestMotionAndOrientationPermission();
     setSensorsEnabled(ok && sensorCaps.hasOrientation);
     if (!ok) {
@@ -157,11 +184,22 @@ export function MobileControllerApp({
     <div className="nx-mobile-shell" onPointerDown={() => audioManager.unlock()}>
       <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, gap: 8 }}>
         <NexoraLogo compact />
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <span className="nx-pill" style={{ fontSize: '0.72rem' }}>
             {status === 'connected' ? <Wifi size={12} /> : <WifiOff size={12} />}
             {latencyMs}ms
           </span>
+          {room?.phase === 'playing' && (
+            <button
+              type="button"
+              className={`nx-btn ${editLayoutMode ? 'nx-btn-cyan' : ''}`}
+              style={{ padding: 7 }}
+              onClick={() => setCustomizerOpen(true)}
+              aria-label={t(lang, 'customizeControls')}
+            >
+              <Sliders size={15} />
+            </button>
+          )}
           {!compactHeader && (
             <button type="button" className="nx-btn nx-btn-mp" style={{ padding: '6px 10px', fontSize: '0.78rem' }} onClick={() => setDonateOpen(true)}>
               <HeartHandshake size={14} />
@@ -308,7 +346,7 @@ export function MobileControllerApp({
       )}
 
       {room && me && room.phase === 'playing' && activeGame && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, flex: 1 }}>
+        <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', gap: 10, flex: 1 }}>
           <div
             className="nx-card"
             style={{
@@ -323,20 +361,64 @@ export function MobileControllerApp({
               <span style={{ width: 10, height: 10, borderRadius: '50%', background: me.colorHex }} />
               <strong>{me.name}</strong>
             </div>
-            <span style={{ fontSize: '0.8rem', color: 'var(--nx-text-muted)' }}>{activeGame.title}</span>
+            <span style={{ fontSize: '0.8rem', color: 'var(--nx-text-muted)' }}>
+              {activeGame.title} · {activeGame.renderDimension}
+            </span>
             <strong style={{ color: '#22d3ee' }}>{me.score} pts</strong>
           </div>
+
+          {editLayoutMode && (
+            <div
+              className="nx-card"
+              style={{
+                padding: '7px 12px',
+                borderColor: '#22d3ee',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                fontSize: '0.78rem',
+              }}
+            >
+              <span>{lang === 'es' ? 'Arrastra botones o joystick para moverlos' : 'Drag buttons or joystick to reposition'}</span>
+              <button type="button" className="nx-btn nx-btn-cyan" style={{ padding: '4px 10px', fontSize: '0.75rem' }} onClick={() => setEditLayoutMode(false)}>
+                OK
+              </button>
+            </div>
+          )}
 
           <MobileControllerRenderer
             game={activeGame}
             prompt={prompt}
             lang={lang}
             playerColor={me.colorHex}
-            controlSize={settings.controlSize}
+            prefs={ctrlPrefs}
+            editLayout={editLayoutMode}
             tiltSteerValue={tiltSteer}
             tiltEnabled={sensorsEnabled}
+            onToggleTilt={() => void handleEnableSensors()}
+            onUpdatePrefs={updateCtrlPrefs}
             onInput={sendInput}
           />
+
+          {room.paused && (
+            <div
+              style={{
+                position: 'absolute',
+                inset: 0,
+                borderRadius: 16,
+                background: 'rgba(5,8,20,0.84)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontWeight: 800,
+                fontSize: '1.3rem',
+                color: '#22d3ee',
+                zIndex: 20,
+              }}
+            >
+              {t(lang, 'pausedBanner')}
+            </div>
+          )}
         </div>
       )}
 
@@ -349,6 +431,19 @@ export function MobileControllerApp({
           </p>
         </div>
       )}
+
+      <ControlCustomizerModal
+        open={customizerOpen}
+        onClose={() => setCustomizerOpen(false)}
+        lang={lang}
+        prefs={ctrlPrefs}
+        editLayoutMode={editLayoutMode}
+        onToggleEditLayout={() => setEditLayoutMode((v) => !v)}
+        onChange={updateCtrlPrefs}
+        onReset={() => {
+          if (room?.gameId) setCtrlPrefs(resetControlPreferences(room.gameId, settings.controlSize));
+        }}
+      />
 
       <MercadoPagoModal open={donateOpen} onClose={() => setDonateOpen(false)} lang={lang} />
       <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} settings={settings} onChange={onSettingsChange} />

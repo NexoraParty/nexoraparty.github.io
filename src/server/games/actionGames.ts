@@ -1,7 +1,7 @@
 import { BaseGameSession, type GameRuntimeCallbacks } from '../game-engine.js';
 import type { RoomRuntime } from '../room-manager.js';
 import type { ControllerInputPayload } from '../../shared/protocol.js';
-import type { ControllerPromptState } from '../../shared/types.js';
+import type { CharacterAnimState, ControllerPromptState } from '../../shared/types.js';
 
 interface Fighter {
   id: string;
@@ -18,6 +18,9 @@ interface Fighter {
   dashTimer: number;
   shieldTimer: number;
   fireCooldown: number;
+  attackTimer: number;
+  hitTimer: number;
+  animState: CharacterAnimState;
   isBot?: boolean;
 }
 
@@ -72,6 +75,9 @@ export class MiniArenaGame extends BaseGameSession {
         dashTimer: 0,
         shieldTimer: 0,
         fireCooldown: 0,
+        attackTimer: 0,
+        hitTimer: 0,
+        animState: 'idle',
       });
     });
     if (list.length === 1) {
@@ -90,6 +96,9 @@ export class MiniArenaGame extends BaseGameSession {
         dashTimer: 0,
         shieldTimer: 0,
         fireCooldown: 0,
+        attackTimer: 0,
+        hitTimer: 0,
+        animState: 'idle',
         isBot: true,
       });
     }
@@ -114,6 +123,7 @@ export class MiniArenaGame extends BaseGameSession {
     } else if (input.kind === 'button' && input.pressed) {
       if ((input.action === 'attack' || input.action === 'action') && f.fireCooldown <= 0) {
         f.fireCooldown = 0.35;
+        f.attackTimer = 0.25;
         this.projectiles.push({
           id: this.nextId++,
           ownerId: f.id,
@@ -151,10 +161,22 @@ export class MiniArenaGame extends BaseGameSession {
     }
 
     for (const f of this.fighters.values()) {
-      if (!f.alive) continue;
+      if (!f.alive) {
+        f.animState = 'lose';
+        continue;
+      }
       if (f.dashTimer > 0) f.dashTimer = Math.max(0, f.dashTimer - dt);
       if (f.shieldTimer > 0) f.shieldTimer = Math.max(0, f.shieldTimer - dt);
       if (f.fireCooldown > 0) f.fireCooldown = Math.max(0, f.fireCooldown - dt);
+      if (f.attackTimer > 0) f.attackTimer = Math.max(0, f.attackTimer - dt);
+      if (f.hitTimer > 0) f.hitTimer = Math.max(0, f.hitTimer - dt);
+
+      const moveMag = Math.hypot(f.ix, f.iy);
+      if (f.hitTimer > 0) f.animState = 'hit';
+      else if (f.attackTimer > 0) f.animState = 'attack';
+      else if (f.dashTimer > 0.2 || moveMag > 0.55) f.animState = 'run';
+      else if (moveMag > 0.12) f.animState = 'walk';
+      else f.animState = 'idle';
 
       if (f.isBot) {
         const target = Array.from(this.fighters.values()).find((o) => !o.isBot && o.alive);
@@ -220,6 +242,7 @@ export class MiniArenaGame extends BaseGameSession {
             continue;
           }
           f.hp -= 34;
+          f.hitTimer = 0.35;
           if (!f.isBot) this.callbacks.sendHaptic(f.id, 'hit');
           this.callbacks.broadcastSfx('hit');
           if (!p.ownerId.startsWith('bot_')) {
@@ -240,9 +263,12 @@ export class MiniArenaGame extends BaseGameSession {
 
     const alive = Array.from(this.fighters.values()).filter((f) => f.alive);
     if (alive.length <= 1) {
-      if (alive[0] && !alive[0].isBot) {
-        this.room.scores.addRoundWin(alive[0].id, 100);
-        this.callbacks.sendHaptic(alive[0].id, 'victory');
+      if (alive[0]) {
+        alive[0].animState = 'win';
+        if (!alive[0].isBot) {
+          this.room.scores.addRoundWin(alive[0].id, 100);
+          this.callbacks.sendHaptic(alive[0].id, 'victory');
+        }
       }
       this.roundPause = 1.8;
     } else if (this.timeRemainingSec <= 0) {

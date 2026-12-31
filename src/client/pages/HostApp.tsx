@@ -236,9 +236,14 @@ export function HostApp({
 
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
           <h3 style={{ fontSize: '1.05rem' }}>{game.title}</h3>
-          <span className="nx-pill" style={{ fontSize: '0.7rem' }}>
-            {CATEGORY_LABELS[game.category][lang]}
-          </span>
+          <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+            <span className="nx-pill" style={{ fontSize: '0.68rem', background: game.renderDimension === '3D' ? 'rgba(34,211,238,0.18)' : undefined, color: game.renderDimension === '3D' ? '#22d3ee' : undefined }}>
+              {game.renderDimension}
+            </span>
+            <span className="nx-pill" style={{ fontSize: '0.7rem' }}>
+              {CATEGORY_LABELS[game.category][lang]}
+            </span>
+          </div>
         </div>
 
         <p style={{ fontSize: '0.84rem', color: 'var(--nx-text-muted)', margin: 0, lineHeight: 1.45, flex: 1 }}>
@@ -723,6 +728,7 @@ export function HostApp({
                 lang={lang}
                 onReturnLobby={() => send({ type: 'host_return_lobby' })}
                 onRestart={() => send({ type: 'host_rematch' })}
+                onTogglePause={() => send({ type: 'host_toggle_pause' })}
               />
             )}
 

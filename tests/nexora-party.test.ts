@@ -84,6 +84,45 @@ describe('NEXORA PARTY — Core Infrastructure, Security & 30-Game Suite', () =>
       type: 'player_input',
       input: { kind: 'move', x: 1, y: -1, source: 'touch' },
     });
+    expect(
+      parseClientMessage(
+        JSON.stringify({
+          type: 'player_input',
+          input: {
+            kind: 'racket_imu',
+            x: 0.4,
+            y: 0.2,
+            pitch: 0.3,
+            roll: -0.2,
+            swingPower: 1.5,
+            swingDirX: 0.5,
+            swingDirY: 0.2,
+            isSwing: true,
+            source: 'imu',
+          },
+        })
+      )
+    ).toEqual({
+      type: 'player_input',
+      input: {
+        kind: 'racket_imu',
+        x: 0.4,
+        y: 0.2,
+        pitch: 0.3,
+        roll: -0.2,
+        swingPower: 1.5,
+        swingDirX: 0.5,
+        swingDirY: 0.2,
+        isSwing: true,
+        source: 'imu',
+      },
+    });
+    expect(
+      parseClientMessage(JSON.stringify({ type: 'player_input', input: { kind: 'mic_level', db: 0.8, peak: true } }))
+    ).toEqual({
+      type: 'player_input',
+      input: { kind: 'mic_level', db: 0.8, peak: true },
+    });
   });
 
   it('supports 1 to 4 players joining, rejects 5th player, reconnects, kicks, and switches games', async () => {
@@ -185,6 +224,24 @@ describe('NEXORA PARTY — Core Infrastructure, Security & 30-Game Suite', () =>
 
       // Dispatch representative inputs for each controller type
       p1.send(JSON.stringify({ type: 'player_input', input: { kind: 'move', x: 0.7, y: -0.4 } }));
+      p1.send(
+        JSON.stringify({
+          type: 'player_input',
+          input: {
+            kind: 'racket_imu',
+            x: 0.2,
+            y: 0.1,
+            pitch: 0.1,
+            roll: -0.2,
+            swingPower: 1.2,
+            swingDirX: 0.3,
+            swingDirY: 0.1,
+            isSwing: true,
+            source: 'imu',
+          },
+        })
+      );
+      p1.send(JSON.stringify({ type: 'player_input', input: { kind: 'mic_level', db: 0.75, peak: true } }));
       p1.send(JSON.stringify({ type: 'player_input', input: { kind: 'button', action: 'action', pressed: true } }));
       p1.send(JSON.stringify({ type: 'player_input', input: { kind: 'answer', optionId: '0' } }));
       p1.send(JSON.stringify({ type: 'player_input', input: { kind: 'rhythm_hit', lane: 0, clientTimeMs: Date.now() } }));
@@ -202,6 +259,22 @@ describe('NEXORA PARTY — Core Infrastructure, Security & 30-Game Suite', () =>
       expect(liveState.snapshot.gameId).toBe(game.id);
       expect(liveState.snapshot.tick).toBeGreaterThanOrEqual(1);
     }
+
+    // Verify pause & resume on Table Tennis Motion 3D
+    const switchTT = waitForMessage(host, 'room_state', (m) => m.room.gameId === 'mini-tennis');
+    host.send(JSON.stringify({ type: 'host_change_game', gameId: 'mini-tennis' }));
+    await switchTT;
+    const startTT = waitForMessage(host, 'game_started', (m) => m.snapshot.gameId === 'mini-tennis');
+    host.send(JSON.stringify({ type: 'host_start_game' }));
+    await startTT;
+    const pausedP = waitForMessage(host, 'game_state', (m) => m.snapshot.paused === true);
+    host.send(JSON.stringify({ type: 'host_toggle_pause', paused: true }));
+    const pausedSnap = await pausedP;
+    expect(pausedSnap.snapshot.paused).toBe(true);
+    const resumedP = waitForMessage(host, 'game_state', (m) => m.snapshot.paused === false);
+    host.send(JSON.stringify({ type: 'host_toggle_pause', paused: false }));
+    const resumedSnap = await resumedP;
+    expect(resumedSnap.snapshot.paused).toBe(false);
 
     p1.close();
     p2.close();

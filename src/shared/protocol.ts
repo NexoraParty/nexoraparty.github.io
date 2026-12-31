@@ -9,6 +9,19 @@ import type {
 export type ControllerInputPayload =
   | { kind: 'move'; x: number; y: number; source?: 'touch' | 'tilt' }
   | { kind: 'button'; action: string; pressed: boolean }
+  | {
+      kind: 'racket_imu';
+      x: number;
+      y: number;
+      pitch: number;
+      roll: number;
+      swingPower: number;
+      swingDirX: number;
+      swingDirY: number;
+      isSwing: boolean;
+      source: 'imu' | 'touch';
+    }
+  | { kind: 'mic_level'; db: number; peak: boolean }
   | { kind: 'answer'; optionId: string }
   | { kind: 'text'; text: string }
   | {
@@ -30,6 +43,7 @@ export type ClientToServerMessage =
   | { type: 'host_create_room'; gameId: string }
   | { type: 'host_reattach'; roomId: string; hostToken: string }
   | { type: 'host_start_game' }
+  | { type: 'host_toggle_pause'; paused?: boolean }
   | { type: 'host_rematch' }
   | { type: 'host_change_game'; gameId: string }
   | { type: 'host_kick_player'; playerId: string }
@@ -109,6 +123,11 @@ export function parseClientMessage(raw: string): ClientToServerMessage | null {
     }
     case 'host_start_game':
       return { type: 'host_start_game' };
+    case 'host_toggle_pause':
+      return {
+        type: 'host_toggle_pause',
+        paused: typeof data.paused === 'boolean' ? data.paused : undefined,
+      };
     case 'host_rematch':
       return { type: 'host_rematch' };
     case 'host_change_game': {
@@ -173,6 +192,25 @@ function validateControllerInput(raw: unknown): ControllerInputPayload | null {
       if (!action) return null;
       return { kind: 'button', action, pressed: Boolean(raw.pressed) };
     }
+    case 'racket_imu':
+      return {
+        kind: 'racket_imu',
+        x: clampNumber(raw.x, -1, 1, 0),
+        y: clampNumber(raw.y, -1, 1, 0),
+        pitch: clampNumber(raw.pitch, -1.6, 1.6, 0),
+        roll: clampNumber(raw.roll, -1.6, 1.6, 0),
+        swingPower: clampNumber(raw.swingPower, 0, 2.5, 0),
+        swingDirX: clampNumber(raw.swingDirX, -1, 1, 0),
+        swingDirY: clampNumber(raw.swingDirY, -1, 1, 0),
+        isSwing: Boolean(raw.isSwing),
+        source: raw.source === 'imu' ? 'imu' : 'touch',
+      };
+    case 'mic_level':
+      return {
+        kind: 'mic_level',
+        db: clampNumber(raw.db, 0, 1, 0),
+        peak: Boolean(raw.peak),
+      };
     case 'answer': {
       const optionId = sanitizeShortString(raw.optionId, 64);
       if (!optionId) return null;

@@ -18,6 +18,8 @@ export interface GameRuntimeCallbacks {
 export interface GameSessionRuntime {
   start(): void;
   stop(): void;
+  setPaused(paused: boolean): void;
+  isPaused(): boolean;
   handleInput(playerId: string, input: ControllerInputPayload): void;
   getSnapshot(): GameSnapshot;
   onPlayerRemoved?(playerId: string): void;
@@ -34,6 +36,7 @@ export abstract class BaseGameSession implements GameSessionRuntime {
   protected timeRemainingSec = 60;
   protected banner?: LocalizedText;
   protected stopped = false;
+  protected paused = false;
   private loopTimer: ReturnType<typeof setInterval> | null = null;
   private lastTickAt = Date.now();
   private tickMs: number;
@@ -51,6 +54,10 @@ export abstract class BaseGameSession implements GameSessionRuntime {
     this.loopTimer = setInterval(() => {
       if (this.stopped) return;
       const now = Date.now();
+      if (this.paused) {
+        this.lastTickAt = now;
+        return;
+      }
       const dt = Math.min(0.15, (now - this.lastTickAt) / 1000);
       this.lastTickAt = now;
       this.tickCount += 1;
@@ -59,6 +66,18 @@ export abstract class BaseGameSession implements GameSessionRuntime {
         this.callbacks.broadcastSnapshot(this.getSnapshot());
       }
     }, this.tickMs);
+  }
+
+  setPaused(paused: boolean): void {
+    this.paused = paused;
+    this.lastTickAt = Date.now();
+    if (!this.stopped) {
+      this.callbacks.broadcastSnapshot(this.getSnapshot());
+    }
+  }
+
+  isPaused(): boolean {
+    return this.paused;
   }
 
   stop(): void {
@@ -84,6 +103,7 @@ export abstract class BaseGameSession implements GameSessionRuntime {
       gameId: this.gameId,
       tick: this.tickCount,
       phase: this.phase,
+      paused: this.paused,
       timeRemainingSec: Math.max(0, Math.ceil(this.timeRemainingSec)),
       round: this.round,
       maxRounds: this.maxRounds,

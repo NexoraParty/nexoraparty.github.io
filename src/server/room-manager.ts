@@ -263,6 +263,17 @@ export class RoomManager {
     this.launchGame(room);
   }
 
+  togglePause(hostSocket: TransportSocket, paused?: boolean): void {
+    const ctx = this.socketRole.get(hostSocket);
+    if (!ctx || ctx.role !== 'host') return;
+    const room = this.roomsById.get(ctx.roomId);
+    if (!room || room.hostSocket !== hostSocket || room.phase !== 'playing' || !room.activeGame) return;
+    const nextPaused = typeof paused === 'boolean' ? paused : !room.activeGame.isPaused();
+    room.activeGame.setPaused(nextPaused);
+    room.lastActivityAt = Date.now();
+    this.broadcastRoomState(room);
+  }
+
   rematch(hostSocket: TransportSocket): void {
     const ctx = this.socketRole.get(hostSocket);
     if (!ctx || ctx.role !== 'host') return;
@@ -323,7 +334,7 @@ export class RoomManager {
     const ctx = this.socketRole.get(socket);
     if (!ctx || ctx.role !== 'player' || !ctx.playerId) return;
     const room = this.roomsById.get(ctx.roomId);
-    if (!room || room.phase !== 'playing' || !room.activeGame) return;
+    if (!room || room.phase !== 'playing' || !room.activeGame || room.activeGame.isPaused()) return;
     const player = room.players.getById(ctx.playerId);
     if (player) player.lastSeenAt = Date.now();
     room.lastActivityAt = Date.now();
@@ -493,6 +504,7 @@ export class RoomManager {
       code: room.code,
       gameId: room.gameId,
       phase: room.phase,
+      paused: room.activeGame?.isPaused() ?? false,
       countdownSec: room.countdownSec,
       maxPlayers: room.maxPlayers,
       players: room.players.toPublicList((id) => ({
