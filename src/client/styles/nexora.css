@@ -1,0 +1,247 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700&display=swap');
+
+:root {
+  color-scheme: dark;
+  --nx-bg: #070913;
+  --nx-bg-elevated: #0d1224;
+  --nx-panel: rgba(15, 22, 46, 0.88);
+  --nx-panel-border: rgba(99, 102, 241, 0.25);
+  --nx-text: #f8fafc;
+  --nx-text-muted: #94a3b8;
+  --nx-primary: #6366f1;
+  --nx-violet: #8b5cf6;
+  --nx-cyan: #22d3ee;
+  --nx-mp-blue: #009ee3;
+  --nx-success: #10b981;
+  --nx-danger: #f43f5e;
+  --nx-amber: #f59e0b;
+  --nx-radius: 16px;
+  --nx-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+  scrollbar-color: rgba(99, 102, 241, 0.5) #0b0f1e;
+}
+
+.high-contrast {
+  --nx-bg: #000000;
+  --nx-bg-elevated: #080b14;
+  --nx-panel: #0f1526;
+  --nx-panel-border: rgba(34, 211, 238, 0.65);
+  --nx-text: #ffffff;
+  --nx-text-muted: #cbd5e1;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background: radial-gradient(circle at 18% 12%, rgba(99, 102, 241, 0.16), transparent 40%),
+    radial-gradient(circle at 82% 88%, rgba(34, 211, 238, 0.12), transparent 42%),
+    var(--nx-bg);
+  color: var(--nx-text);
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+h4,
+.font-display {
+  font-family: 'Space Grotesk', system-ui, sans-serif;
+  margin: 0;
+}
+
+button {
+  font-family: inherit;
+  cursor: pointer;
+  border: none;
+  color: inherit;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--nx-cyan);
+  outline-offset: 2px;
+}
+
+/* Native accessible modal dialogs per Modern Web Guidance */
+dialog.nx-dialog {
+  background: var(--nx-bg-elevated);
+  color: var(--nx-text);
+  border: 1px solid var(--nx-panel-border);
+  border-radius: 22px;
+  padding: 24px;
+  max-width: min(680px, 94vw);
+  width: 100%;
+  box-shadow: var(--nx-shadow);
+}
+
+dialog.nx-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.nx-dialog::backdrop {
+  background: rgba(3, 5, 12, 0.78);
+  backdrop-filter: blur(8px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* Buttons & Badges */
+.nx-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 18px;
+  border-radius: 12px;
+  font-weight: 600;
+  font-size: 0.94rem;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  transition: transform 0.14s ease, background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.nx-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.13);
+}
+
+.nx-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.nx-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.nx-btn-primary {
+  background: linear-gradient(135deg, var(--nx-primary), var(--nx-violet));
+  border-color: rgba(168, 85, 247, 0.5);
+  box-shadow: 0 8px 24px rgba(99, 102, 241, 0.35);
+}
+
+.nx-btn-primary:hover:not(:disabled) {
+  background: linear-gradient(135deg, #7477ff, #9c6bff);
+}
+
+.nx-btn-cyan {
+  background: linear-gradient(135deg, #0891b2, #22d3ee);
+  color: #03151e;
+  font-weight: 700;
+}
+
+.nx-btn-mp {
+  background: linear-gradient(135deg, #007eb5, #009ee3);
+  color: #ffffff;
+  border-color: rgba(56, 189, 248, 0.45);
+  box-shadow: 0 8px 20px rgba(0, 158, 227, 0.3);
+}
+
+.nx-btn-danger {
+  background: rgba(244, 63, 94, 0.18);
+  border-color: rgba(244, 63, 94, 0.4);
+  color: #fda4af;
+}
+
+.nx-card {
+  background: var(--nx-panel);
+  border: 1px solid var(--nx-panel-border);
+  border-radius: var(--nx-radius);
+  backdrop-filter: blur(12px);
+}
+
+.nx-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  background: rgba(99, 102, 241, 0.18);
+  border: 1px solid rgba(99, 102, 241, 0.32);
+  color: #c7d2fe;
+}
+
+/* Host Header & Layout */
+.nx-shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.nx-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 28px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(7, 9, 19, 0.82);
+  backdrop-filter: blur(14px);
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  flex-wrap: wrap;
+}
+
+.nx-main {
+  flex: 1;
+  width: 100%;
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 24px 28px 48px;
+}
+
+.nx-grid-games {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(265px, 1fr));
+  gap: 18px;
+}
+
+/* Touch Controller Full-Viewport Mobile UI */
+.nx-mobile-shell {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  padding: env(safe-area-inset-top, 10px) 14px env(safe-area-inset-bottom, 14px);
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+
+.nx-touch-zone {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Respect prefers-reduced-motion & explicit setting */
+@media (prefers-reduced-motion: no-preference) {
+  .nx-pulse-live {
+    animation: nxPulse 2.2s ease-in-out infinite;
+  }
+}
+
+.reduced-motion * {
+  transition-duration: 0s !important;
+  animation: none !important;
+}
+
+@keyframes nxPulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.72;
+    transform: scale(1.06);
+  }
+}
