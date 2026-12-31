@@ -68,10 +68,11 @@ export function createNexoraServer(opts?: { port?: number; host?: string; serveS
   app.get('/api/donation-config', (_req, res) => {
     res.json({
       enabled: process.env.VITE_MERCADOPAGO_ENABLED !== 'false',
-      recipientName: process.env.VITE_MERCADOPAGO_RECIPIENT || 'Creador de NEXORA PARTY',
-      alias: process.env.VITE_MERCADOPAGO_ALIAS || 'nexora.party.mp',
+      recipientName: process.env.VITE_MERCADOPAGO_RECIPIENT || 'Matías — NEXORA PARTY',
+      alias: process.env.VITE_MERCADOPAGO_ALIAS || 'matias.q00',
       cvu: process.env.VITE_MERCADOPAGO_CVU || '',
-      paymentLink: process.env.VITE_MERCADOPAGO_LINK || 'https://link.mercadopago.com.ar/nexoraparty',
+      contactEmail: process.env.VITE_MERCADOPAGO_EMAIL || 'soalguien50@gmail.com',
+      paymentLink: process.env.VITE_MERCADOPAGO_LINK || '',
       suggestedAmountsARS: [1000, 3000, 5000, 10000],
     });
   });
