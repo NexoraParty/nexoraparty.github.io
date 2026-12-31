@@ -65,8 +65,27 @@ export function TriviaCreativeStage({ snapshot, lang }: { snapshot: GameSnapshot
     const optColors = ['#22d3ee', '#a855f7', '#f59e0b', '#f43f5e'];
     const motif = s.motif as { genre?: string; bpm?: number; notes?: number[] } | undefined;
 
+    const answeredIds = (s.answeredIds as string[]) ?? [];
+    const timePct = Math.max(0, Math.min(100, (snapshot.timeRemainingSec / 12) * 100));
+
     return (
-      <div className="nx-card" style={{ padding: 28, display: 'flex', flexDirection: 'column', gap: 22 }}>
+      <div className="nx-card" style={{ padding: 28, display: 'flex', flexDirection: 'column', gap: 20 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <div style={{ flex: 1, height: 8, borderRadius: 999, background: '#1e293b', overflow: 'hidden' }}>
+            <div
+              style={{
+                width: `${timePct}%`,
+                height: '100%',
+                background: timePct < 30 ? '#f43f5e' : 'linear-gradient(90deg, #22d3ee, #6366f1)',
+                transition: 'width 0.2s linear',
+              }}
+            />
+          </div>
+          <span className="nx-pill" style={{ fontSize: '0.75rem' }}>
+            {answeredIds.length} {lang === 'es' ? 'respondieron' : 'locked in'}
+          </span>
+        </div>
+
         {snapshot.gameId === 'music-quiz' && motif ? (
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
             <div>
@@ -74,6 +93,19 @@ export function TriviaCreativeStage({ snapshot, lang }: { snapshot: GameSnapshot
               <h2 style={{ fontSize: '1.65rem', marginTop: 10 }}>
                 {lang === 'es' ? '¿Qué melodía está sonando?' : 'Which melody is playing?'}
               </h2>
+              <div style={{ display: 'flex', gap: 5, alignItems: 'flex-end', height: 28, marginTop: 10 }}>
+                {(motif.notes ?? [260, 320, 400, 520, 380, 290]).map((freq, idx) => (
+                  <div
+                    key={idx}
+                    style={{
+                      width: 12,
+                      height: `${Math.min(100, Math.max(25, Math.round((freq / 650) * 100)))}%`,
+                      borderRadius: 4,
+                      background: 'linear-gradient(180deg, #22d3ee, #a855f7)',
+                    }}
+                  />
+                ))}
+              </div>
             </div>
             <button
               type="button"

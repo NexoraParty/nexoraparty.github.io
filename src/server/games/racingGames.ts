@@ -1,7 +1,7 @@
 import { BaseGameSession, type GameRuntimeCallbacks } from '../game-engine.js';
 import type { RoomRuntime } from '../room-manager.js';
 import type { ControllerInputPayload } from '../../shared/protocol.js';
-import type { ControllerPromptState } from '../../shared/types.js';
+import type { ControllerPromptState, LocalizedText } from '../../shared/types.js';
 
 interface CarEntity {
   id: string;
@@ -22,10 +22,12 @@ interface CarEntity {
   boostTimer: number;
   shieldTimer: number;
   stunTimer: number;
-  item: 'boost' | 'shield' | 'emp' | null;
+  nitro: number; // 0..100
+  item: 'boost' | 'shield' | 'emp' | 'magnet' | null;
   driftScorePool: number;
   driftMultiplier: number;
   totalProgress: number;
+  rank: number;
 }
 
 const WAYPOINTS = [
@@ -45,6 +47,11 @@ const BOOST_PADS = [
   { x: 140, y: 240 },
 ];
 
+const TRACK_HAZARDS = [
+  { x: 790, y: 210, r: 22 },
+  { x: 340, y: 460, r: 22 },
+];
+
 const ITEM_BOXES = [
   { id: 0, x: 350, y: 128, respawnAt: 0 },
   { id: 1, x: 845, y: 240, respawnAt: 0 },
@@ -56,6 +63,10 @@ export class CircuitRacingGame extends BaseGameSession {
   private cars = new Map<string, CarEntity>();
   private finishCount = 0;
   private itemBoxes = ITEM_BOXES.map((b) => ({ ...b }));
+  private empWaves: Array<{ id: number; x: number; y: number; color: string; age: number }> = [];
+  private nextWaveId = 1;
+  private eventBanner: LocalizedText | null = null;
+  private eventBannerTimer = 0;
   private readonly mode: 'party-racing' | 'kart-chaos' | 'neon-drift';
 
   constructor(
@@ -63,17 +74,17 @@ export class CircuitRacingGame extends BaseGameSession {
     room: RoomRuntime,
     callbacks: GameRuntimeCallbacks
   ) {
-    super(gameId, room, callbacks, 50);
+    super(gameId, room, callbacks, 45);
     this.mode = gameId;
     this.maxRounds = gameId === 'neon-drift' ? 1 : 3;
-    this.timeRemainingSec = gameId === 'neon-drift' ? 75 : 90;
+    this.timeRemainingSec = gameId === 'neon-drift' ? 75 : 95;
   }
 
   protected onStart(): void {
     const players = this.room.players.getAll();
     players.forEach((p, idx) => {
-      const startX = 420 - idx * 36;
-      const startY = idx % 2 === 0 ? 105 : 140;
+      const startX = 430 - idx * 38;
+      const startY = idx % 2 === 0 ? 105 : 142;
       this.cars.set(p.id, {
         id: p.id,
         name: p.name,
@@ -93,12 +104,19 @@ export class CircuitRacingGame extends BaseGameSession {
         boostTimer: 0,
         shieldTimer: 0,
         stunTimer: 0,
+        nitro: 60,
         item: this.mode === 'kart-chaos' ? 'boost' : null,
         driftScorePool: 0,
         driftMultiplier: 1,
         totalProgress: 0,
+        rank: idx + 1,
       });
     });
+  }
+
+  private setBanner(es: string, en: string): void {
+    this.eventBanner = { es, en };
+    this.eventBannerTimer = 2.0;
   }
 
   handleInput(playerId: string, input: ControllerInputPayload): void {
@@ -117,11 +135,19 @@ export class CircuitRacingGame extends BaseGameSession {
     } else if (input.kind === 'button') {
       if (input.action === 'throttle') car.throttle = input.pressed;
       if (input.action === 'brake') car.brake = input.pressed;
+      if (input.action === 'nitro' && input.pressed && car.nitro >= 45) {
+        car.nitro = Math.max(0, car.nitro - 50);
+        car.boostTimer = 1.65;
+        this.callbacks.sendHaptic(car.id, 'tap');
+        this.callbacks.broadcastSfx('boost');
+      }
       if (input.action === 'drift') {
-        if (car.driftHeld && !input.pressed && this.mode === 'neon-drift' && car.driftScorePool > 5) {
+        if (car.driftHeld && !input.pressed && car.driftScorePool > 5) {
           const pts = Math.round(car.driftScorePool * car.driftMultiplier);
           this.room.scores.addPoints(car.id, pts, { objective: true });
-          car.boostTimer = 1.0;
+          car.boostTimer = 1.15;
+          car.nitro = Math.min(100, car.nitro + 25);
+          this.setBanner(`${car.name}: DRIFT +${pts}!`, `${car.name}: DRIFT +${pts}!`);
           car.driftScorePool = 0;
           car.driftMultiplier = 1;
           this.callbacks.sendHaptic(car.id, 'score');
@@ -139,21 +165,30 @@ export class CircuitRacingGame extends BaseGameSession {
     const item = car.item;
     car.item = null;
     if (item === 'boost') {
-      car.boostTimer = 2.2;
+      car.boostTimer = 2.4;
       this.callbacks.sendHaptic(car.id, 'tap');
       this.callbacks.broadcastSfx('boost');
+      this.setBanner(`${car.name} TURBO PLASMA!`, `${car.name} PLASMA BOOST!`);
     } else if (item === 'shield') {
-      car.shieldTimer = 4.0;
+      car.shieldTimer = 4.5;
       this.callbacks.sendHaptic(car.id, 'tap');
+      this.setBanner(`${car.name} ESCUDO ACTIVO`, `${car.name} SHIELD UP`);
+    } else if (item === 'magnet') {
+      car.boostTimer = 1.5;
+      car.nitro = 100;
+      this.room.scores.addPoints(car.id, 35, { objective: true });
+      this.callbacks.sendHaptic(car.id, 'score');
     } else if (item === 'emp') {
       this.callbacks.broadcastSfx('hit');
+      this.empWaves.push({ id: this.nextWaveId++, x: car.x, y: car.y, color: car.color, age: 0 });
+      this.setBanner(`${car.name} PULSO PEM!`, `${car.name} EMP SHOCKWAVE!`);
       for (const other of this.cars.values()) {
         if (other.id === car.id) continue;
         const dist = Math.hypot(other.x - car.x, other.y - car.y);
-        if (dist < 220 && other.shieldTimer <= 0) {
-          other.stunTimer = 1.5;
+        if (dist < 250 && other.shieldTimer <= 0) {
+          other.stunTimer = 1.6;
           other.speed *= 0.35;
-          this.room.scores.addPoints(car.id, 45, { objective: true });
+          this.room.scores.addPoints(car.id, 50, { objective: true });
           this.callbacks.sendHaptic(other.id, 'hit');
         }
       }
@@ -162,6 +197,13 @@ export class CircuitRacingGame extends BaseGameSession {
 
   protected onTick(dt: number, nowMs: number): void {
     this.timeRemainingSec -= dt;
+    if (this.eventBannerTimer > 0) {
+      this.eventBannerTimer -= dt;
+      if (this.eventBannerTimer <= 0) this.eventBanner = null;
+    }
+
+    for (const w of this.empWaves) w.age += dt;
+    this.empWaves = this.empWaves.filter((w) => w.age < 0.75);
 
     for (const box of this.itemBoxes) {
       if (box.respawnAt > 0 && nowMs >= box.respawnAt) {
@@ -175,24 +217,25 @@ export class CircuitRacingGame extends BaseGameSession {
       if (car.boostTimer > 0) car.boostTimer = Math.max(0, car.boostTimer - dt);
       if (car.shieldTimer > 0) car.shieldTimer = Math.max(0, car.shieldTimer - dt);
       if (car.stunTimer > 0) car.stunTimer = Math.max(0, car.stunTimer - dt);
+      car.nitro = Math.min(100, car.nitro + dt * 9);
 
-      const maxSpeed = car.boostTimer > 0 ? 375 : car.stunTimer > 0 ? 120 : 270;
-      const accel = car.boostTimer > 0 ? 480 : 300;
+      const maxSpeed = car.boostTimer > 0 ? 395 : car.stunTimer > 0 ? 115 : 280;
+      const accel = car.boostTimer > 0 ? 500 : 320;
       if (car.throttle) {
         car.speed = Math.min(maxSpeed, car.speed + accel * dt);
       } else if (car.brake) {
-        car.speed = Math.max(-90, car.speed - 360 * dt);
+        car.speed = Math.max(-95, car.speed - 380 * dt);
       } else {
         car.speed *= Math.pow(0.25, dt);
       }
 
-      const turnRate = (car.driftHeld ? 3.5 : 2.65) * (Math.abs(car.speed) > 15 ? 1 : 0.3);
+      const turnRate = (car.driftHeld ? 3.55 : 2.7) * (Math.abs(car.speed) > 15 ? 1 : 0.35);
       car.angle += car.steerInput * turnRate * dt;
 
       car.x += Math.cos(car.angle) * car.speed * dt;
       car.y += Math.sin(car.angle) * car.speed * dt;
 
-      // Keep inside arena bounds and inner infield island
+      // Wall & infield bounds
       let hitWall = false;
       if (car.x < 45 || car.x > 955 || car.y < 45 || car.y > 555) {
         car.x = Math.max(45, Math.min(955, car.x));
@@ -200,7 +243,6 @@ export class CircuitRacingGame extends BaseGameSession {
         car.speed *= 0.65;
         hitWall = true;
       }
-      // Inner track island ellipse around (500, 300), rx=220, ry=90
       const dx = (car.x - 500) / 220;
       const dy = (car.y - 300) / 90;
       const ellDist = Math.hypot(dx, dy);
@@ -212,6 +254,15 @@ export class CircuitRacingGame extends BaseGameSession {
         hitWall = true;
       }
 
+      // Oil/barrier hazards
+      for (const hz of TRACK_HAZARDS) {
+        if (Math.hypot(car.x - hz.x, car.y - hz.y) < hz.r + 14 && car.shieldTimer <= 0 && car.stunTimer <= 0) {
+          car.stunTimer = 0.75;
+          car.speed *= 0.55;
+          this.callbacks.sendHaptic(car.id, 'hit');
+        }
+      }
+
       if (hitWall) {
         if (this.mode === 'neon-drift') {
           car.driftScorePool = 0;
@@ -220,68 +271,74 @@ export class CircuitRacingGame extends BaseGameSession {
         this.callbacks.sendHaptic(car.id, 'hit');
       }
 
-      // Boost pads
       for (const pad of BOOST_PADS) {
         if (Math.hypot(car.x - pad.x, car.y - pad.y) < 34) {
           if (car.boostTimer < 0.6) {
-            car.boostTimer = 1.1;
+            car.boostTimer = 1.25;
+            car.nitro = Math.min(100, car.nitro + 15);
             this.callbacks.sendHaptic(car.id, 'tap');
             this.callbacks.broadcastSfx('boost');
           }
         }
       }
 
-      // Item boxes in kart-chaos
       if (this.mode === 'kart-chaos' && !car.item) {
         for (const box of this.itemBoxes) {
-          if (box.respawnAt === 0 && Math.hypot(car.x - box.x, car.y - box.y) < 32) {
-            box.respawnAt = nowMs + 4500;
-            const pool: Array<'boost' | 'shield' | 'emp'> = ['boost', 'shield', 'emp'];
+          if (box.respawnAt === 0 && Math.hypot(car.x - box.x, car.y - box.y) < 34) {
+            box.respawnAt = nowMs + 4000;
+            const pool: Array<'boost' | 'shield' | 'emp' | 'magnet'> = ['boost', 'shield', 'emp', 'magnet'];
             car.item = pool[Math.floor(Math.random() * pool.length)];
             this.callbacks.sendHaptic(car.id, 'tap');
           }
         }
       }
 
-      // Drift accumulation in neon-drift
-      if (this.mode === 'neon-drift' && car.driftHeld && Math.abs(car.steerInput) > 0.25 && car.speed > 130) {
-        car.driftScorePool += dt * 42;
-        car.driftMultiplier = Math.min(5, +(car.driftMultiplier + dt * 0.45).toFixed(2));
+      if (car.driftHeld && Math.abs(car.steerInput) > 0.25 && car.speed > 130) {
+        car.driftScorePool += dt * (this.mode === 'neon-drift' ? 48 : 18);
+        car.driftMultiplier = Math.min(5, +(car.driftMultiplier + dt * 0.5).toFixed(2));
       }
 
-      // Checkpoints & laps
       const targetWp = WAYPOINTS[car.checkpointIdx];
       if (Math.hypot(car.x - targetWp.x, car.y - targetWp.y) < 95) {
         car.checkpointIdx += 1;
         car.totalProgress += 1;
+        car.nitro = Math.min(100, car.nitro + 14);
         if (this.mode !== 'neon-drift') {
-          this.room.scores.addPoints(car.id, 15, { objective: true });
+          this.room.scores.addPoints(car.id, 18, { objective: true });
         }
         if (car.checkpointIdx >= WAYPOINTS.length) {
           car.checkpointIdx = 0;
           car.lap += 1;
+          this.setBanner(`${car.name} VUELTA ${Math.min(3, car.lap)}/3`, `${car.name} LAP ${Math.min(3, car.lap)}/3`);
           this.callbacks.sendHaptic(car.id, 'score');
           this.callbacks.broadcastSfx('score');
           if (this.mode !== 'neon-drift' && car.lap > 3) {
             car.finished = true;
             this.finishCount += 1;
             car.finishOrder = this.finishCount;
-            const finishBonus = Math.max(50, 220 - (this.finishCount - 1) * 50);
+            const finishBonus = Math.max(60, 240 - (this.finishCount - 1) * 55);
             this.room.scores.addPoints(car.id, finishBonus, { objective: true });
           }
         }
       }
     }
 
-    const allFinished =
-      this.cars.size > 0 && Array.from(this.cars.values()).every((c) => c.finished);
+    // Update live race ranks
+    const sorted = Array.from(this.cars.values()).sort((a, b) => {
+      if (a.finished && b.finished) return a.finishOrder - b.finishOrder;
+      if (a.finished) return -1;
+      if (b.finished) return 1;
+      return b.totalProgress - a.totalProgress;
+    });
+    sorted.forEach((c, idx) => {
+      c.rank = idx + 1;
+    });
+
+    const allFinished = this.cars.size > 0 && Array.from(this.cars.values()).every((c) => c.finished);
     if (allFinished || this.timeRemainingSec <= 0) {
-      // Bank any pending drift pool in neon-drift
-      if (this.mode === 'neon-drift') {
-        for (const car of this.cars.values()) {
-          if (car.driftScorePool > 5) {
-            this.room.scores.addPoints(car.id, Math.round(car.driftScorePool * car.driftMultiplier));
-          }
+      for (const car of this.cars.values()) {
+        if (car.driftScorePool > 5) {
+          this.room.scores.addPoints(car.id, Math.round(car.driftScorePool * car.driftMultiplier));
         }
       }
       this.endGame({
@@ -299,6 +356,8 @@ export class CircuitRacingGame extends BaseGameSession {
         customData: {
           mode: this.mode,
           lap: Math.min(3, car.lap),
+          rank: car.rank,
+          nitro: Math.round(car.nitro),
           item: car.item,
           driftMultiplier: car.driftMultiplier,
         },
@@ -312,6 +371,9 @@ export class CircuitRacingGame extends BaseGameSession {
       mode: this.mode,
       waypoints: WAYPOINTS,
       boostPads: BOOST_PADS,
+      hazards: TRACK_HAZARDS,
+      empWaves: this.empWaves,
+      eventBanner: this.eventBanner,
       itemBoxes: this.mode === 'kart-chaos' ? this.itemBoxes.filter((b) => b.respawnAt === 0) : [],
       cars: Array.from(this.cars.values()),
     };
@@ -322,13 +384,16 @@ interface RunnerEntity {
   id: string;
   name: string;
   color: string;
-  lane: number; // 0,1,2
+  lane: number;
   x: number;
   jumpY: number;
   vy: number;
+  jumpsUsed: number;
   sprintTimer: number;
+  shield: boolean;
   lives: number;
   distance: number;
+  combo: number;
   invulnTimer: number;
 }
 
@@ -336,17 +401,17 @@ interface ObstacleEntity {
   id: number;
   lane: number;
   x: number;
-  kind: 'barrier' | 'ramp' | 'star';
+  kind: 'barrier' | 'ramp' | 'star' | 'shield';
 }
 
 export class ObstacleRushGame extends BaseGameSession {
   private runners = new Map<string, RunnerEntity>();
   private obstacles: ObstacleEntity[] = [];
   private nextObsId = 1;
-  private spawnTimer = 0.8;
+  private spawnTimer = 0.7;
 
   constructor(room: RoomRuntime, callbacks: GameRuntimeCallbacks) {
-    super('obstacle-rush', room, callbacks, 50);
+    super('obstacle-rush', room, callbacks, 45);
     this.timeRemainingSec = 60;
     this.maxRounds = 1;
   }
@@ -361,9 +426,12 @@ export class ObstacleRushGame extends BaseGameSession {
         x: 170 + idx * 14,
         jumpY: 0,
         vy: 0,
+        jumpsUsed: 0,
         sprintTimer: 0,
+        shield: false,
         lives: 4,
         distance: 0,
+        combo: 0,
         invulnTimer: 0,
       });
     });
@@ -374,25 +442,23 @@ export class ObstacleRushGame extends BaseGameSession {
     if (!r || r.lives <= 0) return;
 
     if (input.kind === 'move') {
-      if (input.y < -0.45 && r.lane > 0) {
-        r.lane -= 1;
-      } else if (input.y > 0.45 && r.lane < 2) {
-        r.lane += 1;
-      }
+      if (input.y < -0.48 && r.lane > 0) r.lane -= 1;
+      else if (input.y > 0.48 && r.lane < 2) r.lane += 1;
     } else if (input.kind === 'gesture') {
       if (input.direction === 'up') r.lane = Math.max(0, r.lane - 1);
       if (input.direction === 'down') r.lane = Math.min(2, r.lane + 1);
     } else if (input.kind === 'button' && input.pressed) {
       if (input.action === 'up') r.lane = Math.max(0, r.lane - 1);
       if (input.action === 'down') r.lane = Math.min(2, r.lane + 1);
-      if ((input.action === 'jump' || input.action === 'action') && r.jumpY === 0) {
-        r.vy = 520;
+      if ((input.action === 'jump' || input.action === 'action') && r.jumpsUsed < 2) {
+        r.vy = r.jumpsUsed === 0 ? 540 : 450;
+        r.jumpsUsed += 1;
         this.callbacks.sendHaptic(r.id, 'tap');
         this.callbacks.broadcastSfx('jump');
       }
       if (input.action === 'dash' || input.action === 'sprint') {
         if (r.sprintTimer <= 0) {
-          r.sprintTimer = 1.6;
+          r.sprintTimer = 1.8;
           this.callbacks.sendHaptic(r.id, 'tap');
         }
       }
@@ -404,14 +470,15 @@ export class ObstacleRushGame extends BaseGameSession {
     this.spawnTimer -= dt;
 
     if (this.spawnTimer <= 0) {
-      this.spawnTimer = 0.65 + Math.random() * 0.45;
+      this.spawnTimer = 0.58 + Math.random() * 0.42;
       const lane = Math.floor(Math.random() * 3);
       const roll = Math.random();
-      const kind: ObstacleEntity['kind'] = roll < 0.22 ? 'star' : roll < 0.4 ? 'ramp' : 'barrier';
+      const kind: ObstacleEntity['kind'] =
+        roll < 0.24 ? 'star' : roll < 0.34 ? 'shield' : roll < 0.5 ? 'ramp' : 'barrier';
       this.obstacles.push({ id: this.nextObsId++, lane, x: 1020, kind });
     }
 
-    const scrollSpeed = 340 + (60 - this.timeRemainingSec) * 3.5;
+    const scrollSpeed = 355 + (60 - this.timeRemainingSec) * 3.8;
     for (const obs of this.obstacles) {
       obs.x -= scrollSpeed * dt;
     }
@@ -427,17 +494,18 @@ export class ObstacleRushGame extends BaseGameSession {
 
       if (r.jumpY > 0 || r.vy !== 0) {
         r.jumpY += r.vy * dt;
-        r.vy -= 1450 * dt;
+        r.vy -= 1480 * dt;
         if (r.jumpY <= 0) {
           r.jumpY = 0;
           r.vy = 0;
+          r.jumpsUsed = 0;
         }
       }
 
-      const speedMult = r.sprintTimer > 0 ? 1.5 : 1.0;
-      r.distance += dt * 15 * speedMult;
+      const speedMult = r.sprintTimer > 0 ? 1.55 : 1.0;
+      r.distance += dt * 16 * speedMult;
       if (this.tickCount % 10 === 0) {
-        this.room.scores.addPoints(r.id, Math.round(4 * speedMult));
+        this.room.scores.addPoints(r.id, Math.round(5 * speedMult));
       }
 
       for (const obs of this.obstacles) {
@@ -445,20 +513,35 @@ export class ObstacleRushGame extends BaseGameSession {
         if (Math.abs(obs.x - r.x) < 28) {
           if (obs.kind === 'star') {
             obs.x = -100;
-            this.room.scores.addPoints(r.id, 35, { objective: true });
+            r.combo += 1;
+            this.room.scores.addPoints(r.id, 30 + Math.min(30, r.combo * 5), { objective: true });
             this.callbacks.sendHaptic(r.id, 'score');
             this.callbacks.broadcastSfx('score');
+          } else if (obs.kind === 'shield') {
+            obs.x = -100;
+            r.shield = true;
+            this.room.scores.addPoints(r.id, 20, { objective: true });
+            this.callbacks.sendHaptic(r.id, 'tap');
           } else if (obs.kind === 'ramp') {
             obs.x = -100;
-            r.vy = 600;
+            r.vy = 620;
+            r.jumpsUsed = 1;
             this.room.scores.addPoints(r.id, 25, { objective: true });
             this.callbacks.sendHaptic(r.id, 'score');
-          } else if (obs.kind === 'barrier' && r.jumpY < 32 && r.invulnTimer <= 0) {
-            r.lives -= 1;
-            r.invulnTimer = 1.4;
-            this.room.scores.addPenalty(r.id, 15);
-            this.callbacks.sendHaptic(r.id, 'hit');
-            this.callbacks.broadcastSfx('hit');
+          } else if (obs.kind === 'barrier' && r.jumpY < 34 && r.invulnTimer <= 0) {
+            if (r.shield) {
+              r.shield = false;
+              r.invulnTimer = 1.0;
+              obs.x = -100;
+              this.callbacks.sendHaptic(r.id, 'tap');
+            } else {
+              r.lives -= 1;
+              r.combo = 0;
+              r.invulnTimer = 1.4;
+              this.room.scores.addPenalty(r.id, 15);
+              this.callbacks.sendHaptic(r.id, 'hit');
+              this.callbacks.broadcastSfx('hit');
+            }
           }
         }
       }

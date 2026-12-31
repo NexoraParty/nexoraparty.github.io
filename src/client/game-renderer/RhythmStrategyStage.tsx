@@ -6,10 +6,25 @@ export function RhythmStrategyStage({ snapshot, lang }: { snapshot: GameSnapshot
   if (snapshot.gameId === 'beat-battle') {
     const elapsedMs = Number(s.elapsedMs ?? 0);
     const notes = (s.notes as Array<{ id: number; lane: number; targetMs: number }>) ?? [];
+    const judgments = (s.judgments as Record<string, { label: string }>) ?? {};
+    const combos = (s.combos as Record<string, number>) ?? {};
     const laneColors = ['#22d3ee', '#a855f7', '#f59e0b', '#f43f5e'];
+    const bestCombo = Math.max(0, ...Object.values(combos));
     return (
-      <div className="nx-card" style={{ padding: 24, height: 420, position: 'relative', overflow: 'hidden' }}>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12, height: '100%' }}>
+      <div className="nx-card" style={{ padding: 24, height: 440, position: 'relative', overflow: 'hidden' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+          <span className="nx-pill" style={{ borderColor: bestCombo >= 5 ? '#fbbf24' : '#22d3ee', color: bestCombo >= 5 ? '#fde047' : '#22d3ee' }}>
+            {bestCombo >= 5 ? `🔥 FEVER x2 · COMBO ${bestCombo}` : `COMBO ${bestCombo}`}
+          </span>
+          <div style={{ display: 'flex', gap: 8 }}>
+            {Object.entries(judgments).map(([pid, j]) => (
+              <span key={pid} className="nx-pill" style={{ color: j.label === 'MISS' ? '#fda4af' : '#34d399' }}>
+                {j.label}
+              </span>
+            ))}
+          </div>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12, height: 'calc(100% - 36px)' }}>
           {laneColors.map((hex, lane) => (
             <div
               key={lane}
@@ -108,6 +123,8 @@ export function RhythmStrategyStage({ snapshot, lang }: { snapshot: GameSnapshot
     const groove = Number(s.groove ?? 50);
     const elapsedMs = Number(s.elapsedMs ?? 0);
     const cues = (s.cues as Array<{ id: number; pad: string; targetMs: number; hit: boolean }>) ?? [];
+    const recentHits = (s.recentHits as Array<{ pad: string }>) ?? [];
+    const hitSet = new Set(recentHits.map((h) => h.pad));
     const padColor: Record<string, string> = { kick: '#f43f5e', snare: '#22d3ee', hihat: '#f59e0b', crash: '#a855f7' };
     return (
       <div className="nx-card" style={{ padding: 24, display: 'flex', flexDirection: 'column', gap: 18 }}>
@@ -119,6 +136,30 @@ export function RhythmStrategyStage({ snapshot, lang }: { snapshot: GameSnapshot
           <div style={{ height: 14, borderRadius: 999, background: '#1e293b', overflow: 'hidden' }}>
             <div style={{ width: `${groove}%`, height: '100%', background: 'linear-gradient(90deg, #22d3ee, #10b981)' }} />
           </div>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12 }}>
+          {(['kick', 'snare', 'hihat', 'crash'] as const).map((pad) => {
+            const lit = hitSet.has(pad);
+            const hex = padColor[pad];
+            return (
+              <div
+                key={pad}
+                className="nx-card"
+                style={{
+                  padding: 18,
+                  textAlign: 'center',
+                  borderColor: hex,
+                  background: lit ? hex : `${hex}1a`,
+                  color: lit ? '#030712' : '#ffffff',
+                  fontWeight: 800,
+                  transform: lit ? 'scale(1.06)' : 'scale(1)',
+                  transition: 'transform 0.08s ease',
+                }}
+              >
+                {pad.toUpperCase()}
+              </div>
+            );
+          })}
         </div>
         <div style={{ height: 120, position: 'relative', background: '#090e20', borderRadius: 14, overflow: 'hidden', border: '1px solid rgba(255,255,255,0.12)' }}>
           <div style={{ position: 'absolute', left: 90, top: 0, bottom: 0, width: 4, background: '#ffffff' }} />

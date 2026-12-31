@@ -18,6 +18,7 @@ interface Fighter {
   dashTimer: number;
   shieldTimer: number;
   fireCooldown: number;
+  tripleTimer: number;
   attackTimer: number;
   hitTimer: number;
   animState: CharacterAnimState;
@@ -34,7 +35,7 @@ const ARENA_PILLARS = [
 export class MiniArenaGame extends BaseGameSession {
   private fighters = new Map<string, Fighter>();
   private projectiles: Array<{ id: number; ownerId: string; x: number; y: number; vx: number; vy: number; color: string }> = [];
-  private orbs: Array<{ id: number; x: number; y: number }> = [];
+  private orbs: Array<{ id: number; x: number; y: number; kind: 'heal' | 'triple' | 'shield' }> = [];
   private nextId = 1;
   private roundPause = 0;
 
@@ -75,6 +76,7 @@ export class MiniArenaGame extends BaseGameSession {
         dashTimer: 0,
         shieldTimer: 0,
         fireCooldown: 0,
+        tripleTimer: 0,
         attackTimer: 0,
         hitTimer: 0,
         animState: 'idle',
@@ -96,6 +98,7 @@ export class MiniArenaGame extends BaseGameSession {
         dashTimer: 0,
         shieldTimer: 0,
         fireCooldown: 0,
+        tripleTimer: 0,
         attackTimer: 0,
         hitTimer: 0,
         animState: 'idle',
@@ -103,8 +106,9 @@ export class MiniArenaGame extends BaseGameSession {
       });
     }
     this.orbs = [
-      { id: this.nextId++, x: 500, y: 150 },
-      { id: this.nextId++, x: 500, y: 450 },
+      { id: this.nextId++, x: 500, y: 150, kind: 'heal' },
+      { id: this.nextId++, x: 500, y: 450, kind: 'triple' },
+      { id: this.nextId++, x: 500, y: 300, kind: 'shield' },
     ];
   }
 
@@ -122,17 +126,22 @@ export class MiniArenaGame extends BaseGameSession {
       }
     } else if (input.kind === 'button' && input.pressed) {
       if ((input.action === 'attack' || input.action === 'action') && f.fireCooldown <= 0) {
-        f.fireCooldown = 0.35;
+        f.fireCooldown = 0.32;
         f.attackTimer = 0.25;
-        this.projectiles.push({
-          id: this.nextId++,
-          ownerId: f.id,
-          x: f.x + f.aimX * 26,
-          y: f.y + f.aimY * 26,
-          vx: f.aimX * 520,
-          vy: f.aimY * 520,
-          color: f.color,
-        });
+        const baseAng = Math.atan2(f.aimY, f.aimX);
+        const spreads = f.tripleTimer > 0 ? [-0.24, 0, 0.24] : [0];
+        for (const offset of spreads) {
+          const ang = baseAng + offset;
+          this.projectiles.push({
+            id: this.nextId++,
+            ownerId: f.id,
+            x: f.x + Math.cos(ang) * 26,
+            y: f.y + Math.sin(ang) * 26,
+            vx: Math.cos(ang) * 540,
+            vy: Math.sin(ang) * 540,
+            color: f.color,
+          });
+        }
         this.callbacks.sendHaptic(f.id, 'tap');
         this.callbacks.broadcastSfx('laser');
       } else if (input.action === 'dash' && f.dashTimer <= 0) {
@@ -168,6 +177,7 @@ export class MiniArenaGame extends BaseGameSession {
       if (f.dashTimer > 0) f.dashTimer = Math.max(0, f.dashTimer - dt);
       if (f.shieldTimer > 0) f.shieldTimer = Math.max(0, f.shieldTimer - dt);
       if (f.fireCooldown > 0) f.fireCooldown = Math.max(0, f.fireCooldown - dt);
+      if (f.tripleTimer > 0) f.tripleTimer = Math.max(0, f.tripleTimer - dt);
       if (f.attackTimer > 0) f.attackTimer = Math.max(0, f.attackTimer - dt);
       if (f.hitTimer > 0) f.hitTimer = Math.max(0, f.hitTimer - dt);
 
@@ -216,11 +226,15 @@ export class MiniArenaGame extends BaseGameSession {
 
       for (const orb of this.orbs) {
         if (Math.hypot(f.x - orb.x, f.y - orb.y) < 30) {
-          f.hp = Math.min(100, f.hp + 25);
-          orb.x = 200 + Math.random() * 600;
-          orb.y = 120 + Math.random() * 360;
+          if (orb.kind === 'heal') f.hp = Math.min(100, f.hp + 30);
+          else if (orb.kind === 'triple') f.tripleTimer = 7.0;
+          else if (orb.kind === 'shield') f.shieldTimer = 4.5;
+          orb.x = 180 + Math.random() * 640;
+          orb.y = 110 + Math.random() * 380;
+          const kinds: Array<'heal' | 'triple' | 'shield'> = ['heal', 'triple', 'shield'];
+          orb.kind = kinds[Math.floor(Math.random() * kinds.length)];
           if (!f.isBot) {
-            this.room.scores.addPoints(f.id, 25, { objective: true });
+            this.room.scores.addPoints(f.id, 30, { objective: true });
             this.callbacks.sendHaptic(f.id, 'score');
           }
         }

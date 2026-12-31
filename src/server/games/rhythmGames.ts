@@ -14,6 +14,7 @@ export class BeatBattleGame extends BaseGameSession {
   private notes: BeatNote[] = [];
   private startTimeMs = 0;
   private combos = new Map<string, number>();
+  private lastJudgments = new Map<string, { label: string; at: number }>();
 
   constructor(room: RoomRuntime, callbacks: GameRuntimeCallbacks) {
     super('beat-battle', room, callbacks, 40);
@@ -50,12 +51,18 @@ export class BeatBattleGame extends BaseGameSession {
       const combo = (this.combos.get(playerId) ?? 0) + 1;
       this.combos.set(playerId, combo);
       const base = err <= 100 ? 35 : 20;
-      const pts = base + Math.min(20, combo * 2);
+      const feverMult = combo >= 5 ? 2 : 1;
+      const pts = (base + Math.min(20, combo * 2)) * feverMult;
+      this.lastJudgments.set(playerId, {
+        label: err <= 100 ? (feverMult > 1 ? `FEVER x${combo}!` : 'PERFECT!') : 'GOOD!',
+        at: Date.now(),
+      });
       this.room.scores.recordAttempt(playerId, true, pts, err);
       this.callbacks.sendHaptic(playerId, 'score');
       this.callbacks.broadcastSfx(`note_${input.lane}`);
     } else {
       this.combos.set(playerId, 0);
+      this.lastJudgments.set(playerId, { label: 'MISS', at: Date.now() });
       this.room.scores.recordAttempt(playerId, false, -5);
       this.callbacks.sendHaptic(playerId, 'error');
     }
@@ -88,6 +95,9 @@ export class BeatBattleGame extends BaseGameSession {
       elapsedMs,
       notes: visibleNotes,
       combos: Object.fromEntries(this.combos.entries()),
+      judgments: Object.fromEntries(
+        Array.from(this.lastJudgments.entries()).filter(([, v]) => Date.now() - v.at < 900)
+      ),
     };
   }
 }

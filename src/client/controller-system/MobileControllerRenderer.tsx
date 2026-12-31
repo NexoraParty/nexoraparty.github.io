@@ -197,15 +197,21 @@ export function MobileControllerRenderer({
     );
   }
 
-  // 2. RACING (3D) - Smart hide steering buttons when physical gyro/tilt is active
+  // 2. RACING (3D) - Smart hide steering buttons when physical gyro/tilt is active + Nitro & HUD
   if (layout === 'racing') {
     const mode = String(prompt?.customData?.mode ?? game.id);
     const item = prompt?.customData?.item as string | null | undefined;
+    const nitro = Number(prompt?.customData?.nitro ?? 0);
+    const lap = Number(prompt?.customData?.lap ?? 1);
+    const rank = Number(prompt?.customData?.rank ?? 1);
     const caps = detectSensorCapabilities();
 
     return (
       <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 12, flex: 1 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <span className="nx-pill" style={{ borderColor: '#fbbf24', color: '#fde047' }}>
+            {rank}° · L{lap}/3
+          </span>
           {caps.hasOrientation && (
             <button
               type="button"
@@ -219,6 +225,16 @@ export function MobileControllerRenderer({
                 : t(lang, 'switchToMotion')}
             </button>
           )}
+          <button
+            type="button"
+            disabled={nitro < 45 || editLayout}
+            className="nx-btn nx-btn-primary"
+            style={{ padding: '7px 12px', fontSize: '0.78rem', opacity: nitro >= 45 ? 1 : 0.45 }}
+            onPointerDown={() => onInput({ kind: 'button', action: 'nitro', pressed: true })}
+          >
+            <Flame size={15} />
+            NITRO {nitro}%
+          </button>
           {mode === 'kart-chaos' && (
             <button
               type="button"
